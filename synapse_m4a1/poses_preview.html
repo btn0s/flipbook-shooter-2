@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <style>
+    body { margin: 0; font-family: var(--font-sans, system-ui, sans-serif); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    figure { margin: 0; }
+    .tile {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border-radius: var(--radius, 8px);
+      overflow: hidden;
+      background: linear-gradient(180deg, #9fb0c2 0%, #c6d1dc 56%, #8d7c60 57%, #6f5f47 100%);
+    }
+    .tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
+    figcaption {
+      margin-top: 4px;
+      font-family: var(--font-mono, monospace);
+      font-size: 11px;
+      color: var(--muted-foreground, #8b92a1);
+      display: flex;
+      justify-content: space-between;
+    }
+    .name { color: var(--foreground, #eceef2); font-weight: 500; }
+    @media (max-width: 540px) { .grid { grid-template-columns: 1fr 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="grid">
+    <figure><div class="tile"><img src="frames/frame_000.png" alt="Idle" /></div><figcaption><span class="name">IDLE</span><span>Hipfire</span></figcaption></figure>
+    <figure><div class="tile"><img src="frames/frame_006.png" alt="ADS" /></div><figcaption><span class="name">ADS</span><span>Iron Sights</span></figcaption></figure>
+    <figure><div class="tile"><img src="frames/frame_009.png" alt="Run" /></div><figcaption><span class="name">RUN</span><span>8f loop</span></figcaption></figure>
+    <figure><div class="tile"><img src="frames/frame_017.png" alt="Sprint" /></div><figcaption><span class="name">SPRINT</span><span>8f loop</span></figcaption></figure>
+    <figure><div class="tile"><img src="frames/frame_025.png" alt="Tac Sprint" /></div><figcaption><span class="name">TAC SPRINT</span><span>8f loop</span></figcaption></figure>
+    <figure><div class="tile"><img src="frames/frame_042.png" alt="Reload" /></div><figcaption><span class="name">RELOAD</span><span>Mag + CH</span></figcaption></figure>
+  </div>
+</body>
+</html>

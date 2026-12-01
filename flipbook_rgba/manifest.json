@@ -1,0 +1,225 @@
+{
+  "cellHeight" : 360,
+  "cellWidth" : 640,
+  "clips" : [
+    {
+      "color" : "#64748b",
+      "end" : -1,
+      "events" : [
+
+      ],
+      "id" : "holstered",
+      "loop" : "pingpong",
+      "name" : "Holstered",
+      "reverse" : false,
+      "start" : -1
+    },
+    {
+      "color" : "#38bdf8",
+      "end" : 55,
+      "events" : [
+        {
+          "frame" : 19,
+          "label" : "CH Pull",
+          "type" : "sfx_pull"
+        },
+        {
+          "frame" : 31,
+          "label" : "Bolt Home",
+          "type" : "chamber_ready"
+        }
+      ],
+      "id" : "first_raise",
+      "loop" : "once",
+      "name" : "Equip \/ First Raise",
+      "reverse" : false,
+      "start" : 0
+    },
+    {
+      "color" : "#94a3b8",
+      "end" : 22,
+      "events" : [
+
+      ],
+      "id" : "holster",
+      "loop" : "once",
+      "name" : "Holster",
+      "reverse" : true,
+      "start" : 0
+    },
+    {
+      "color" : "#46c97d",
+      "end" : 81,
+      "events" : [
+
+      ],
+      "id" : "idle",
+      "loop" : "pingpong",
+      "name" : "Idle (Hipfire)",
+      "reverse" : false,
+      "start" : 56
+    },
+    {
+      "color" : "#f0a848",
+      "end" : 175,
+      "events" : [
+        {
+          "frame" : 109,
+          "label" : "Mag Grab",
+          "type" : "mag_grab"
+        },
+        {
+          "frame" : 131,
+          "label" : "Mag Out",
+          "type" : "mag_out"
+        },
+        {
+          "frame" : 155,
+          "label" : "Mag Seat",
+          "type" : "ammo_refill"
+        }
+      ],
+      "id" : "reload_tactical",
+      "loop" : "once",
+      "name" : "Tactical Reload",
+      "reverse" : false,
+      "start" : 82
+    },
+    {
+      "color" : "#f97316",
+      "end" : 253,
+      "events" : [
+        {
+          "frame" : 185,
+          "label" : "Mag Drop",
+          "type" : "mag_drop"
+        },
+        {
+          "frame" : 218,
+          "label" : "Mag In",
+          "type" : "mag_in"
+        },
+        {
+          "frame" : 234,
+          "label" : "Bolt Slap",
+          "type" : "ammo_refill"
+        }
+      ],
+      "id" : "reload_empty",
+      "loop" : "once",
+      "name" : "Empty Reload",
+      "reverse" : false,
+      "start" : 176
+    },
+    {
+      "color" : "#eab308",
+      "end" : 308,
+      "events" : [
+        {
+          "frame" : 275,
+          "label" : "Mag Out",
+          "type" : "mag_out"
+        },
+        {
+          "frame" : 290,
+          "label" : "Mag Seat",
+          "type" : "ammo_refill"
+        }
+      ],
+      "id" : "reload_tactical_fast",
+      "loop" : "once",
+      "name" : "Fast Tactical Reload",
+      "reverse" : false,
+      "start" : 254
+    },
+    {
+      "color" : "#ef4444",
+      "end" : 370,
+      "events" : [
+        {
+          "frame" : 318,
+          "label" : "Mag Drop",
+          "type" : "mag_drop"
+        },
+        {
+          "frame" : 333,
+          "label" : "Mag In",
+          "type" : "mag_in"
+        },
+        {
+          "frame" : 352,
+          "label" : "Bolt Slap",
+          "type" : "ammo_refill"
+        }
+      ],
+      "id" : "reload_empty_fast",
+      "loop" : "once",
+      "name" : "Fast Empty Reload",
+      "reverse" : false,
+      "start" : 309
+    },
+    {
+      "color" : "#a78bfa",
+      "end" : 510,
+      "events" : [
+        {
+          "frame" : 399,
+          "label" : "Brass Check",
+          "type" : "check_mag"
+        },
+        {
+          "frame" : 430,
+          "label" : "Mag Seat",
+          "type" : "mag_in"
+        },
+        {
+          "frame" : 474,
+          "label" : "Press Check",
+          "type" : "press_check"
+        }
+      ],
+      "id" : "inspect_loaded",
+      "loop" : "once",
+      "name" : "Inspect (Loaded)",
+      "reverse" : false,
+      "start" : 371
+    },
+    {
+      "color" : "#c084fc",
+      "end" : 737,
+      "events" : [
+        {
+          "frame" : 566,
+          "label" : "Empty Mag",
+          "type" : "check_mag"
+        },
+        {
+          "frame" : 616,
+          "label" : "Open Bolt",
+          "type" : "check_bolt"
+        },
+        {
+          "frame" : 693,
+          "label" : "Mag Seat",
+          "type" : "mag_in"
+        }
+      ],
+      "id" : "inspect_empty",
+      "loop" : "once",
+      "name" : "Inspect (Empty)",
+      "reverse" : false,
+      "start" : 511
+    }
+  ],
+  "cols" : 6,
+  "fps" : 30,
+  "frameCount" : 738,
+  "framesPerPage" : 36,
+  "magSize" : 30,
+  "pad" : 2,
+  "pageCount" : 21,
+  "pageHeight" : 2160,
+  "pageWidth" : 3840,
+  "pattern" : "flipbook_rgba\/atlas_{index}.png",
+  "rows" : 6
+}

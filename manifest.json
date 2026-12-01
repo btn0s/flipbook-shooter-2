@@ -1,0 +1,29 @@
+{
+  "title": "MWII M4 reloads in real life",
+  "sourceUrl": "https://www.youtube.com/watch?v=DE8V_lHf6Bc",
+  "videoId": "DE8V_lHf6Bc",
+  "frameCount": 2013,
+  "fps": 60,
+  "duration": 33.55,
+  "sourceWidth": 1920,
+  "sourceHeight": 1080,
+  "atlas": {
+    "cols": 8,
+    "rows": 8,
+    "framesPerPage": 64,
+    "cellWidth": 480,
+    "cellHeight": 270,
+    "pageWidth": 3840,
+    "pageHeight": 2160,
+    "pageCount": 32,
+    "pattern": "atlases/atlas_{index}.jpg",
+    "pad": 3
+  },
+  "frames": {
+    "pattern": "frames/frame_{index}.jpg",
+    "pad": 4,
+    "width": 1920,
+    "height": 1080
+  },
+  "audio": "audio.m4a"
+}

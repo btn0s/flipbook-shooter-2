@@ -1,0 +1,2730 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>WebGPU Flipbook FPS — 6-Weapon Armory + Firing Range</title>
+  <style>
+    :root {
+      --bg: #090a0c;
+      --panel: rgba(11, 13, 17, 0.80);
+      --border: rgba(255, 255, 255, 0.11);
+      --text: #eceef2;
+      --muted: #9aa2b1;
+      --accent: #f0a848;
+      --ok: #46c97d;
+      --danger: #ef5350;
+      --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      overflow: hidden;
+      user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    .crosshair {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      pointer-events: none;
+      transform: translate(-50%, -50%);
+      opacity: 0.8;
+    }
+    .ch-tick {
+      position: absolute;
+      background: rgba(255, 255, 255, 0.92);
+      box-shadow: 0 0 2px rgba(0, 0, 0, 0.75);
+    }
+    .ch-n { width: 1.5px; height: 6px; left: -0.75px; bottom: var(--gap, 5px); }
+    .ch-s { width: 1.5px; height: 6px; left: -0.75px; top: var(--gap, 5px); }
+    .ch-w { height: 1.5px; width: 6px; top: -0.75px; right: var(--gap, 5px); }
+    .ch-e { height: 1.5px; width: 6px; top: -0.75px; left: var(--gap, 5px); }
+
+    .hitmarker {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      width: 18px;
+      height: 18px;
+      transform: translate(-50%, -50%) rotate(45deg);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 70ms ease-out;
+    }
+    .hitmarker.show { opacity: 1; }
+    .hitmarker::before, .hitmarker::after {
+      content: "";
+      position: absolute;
+      background: var(--accent);
+      box-shadow: 0 0 3px rgba(0,0,0,0.8);
+    }
+    .hitmarker::before { left: 8px; top: 0; width: 2px; height: 18px; }
+    .hitmarker::after { top: 8px; left: 0; height: 2px; width: 18px; }
+
+    .hud {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 14px 16px;
+    }
+
+    .hud-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .hud-bottom { align-items: flex-end; }
+
+    .card {
+      background: var(--panel);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 8px 11px;
+      pointer-events: auto;
+    }
+
+    .ag-card {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 300px;
+    }
+
+    .ag-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+
+    .ag-state {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+    }
+    .dot.ready { background: var(--ok); }
+
+    .ag-meta {
+      color: var(--muted);
+      font-size: 10.5px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ag-nodes {
+      display: flex;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+
+    .ag-pill {
+      font-family: var(--mono);
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.03);
+      cursor: pointer;
+    }
+    .ag-pill:hover { color: var(--text); border-color: rgba(255,255,255,0.25); }
+    .ag-pill.active {
+      color: #ffd394;
+      background: rgba(240, 168, 72, 0.18);
+      border-color: var(--accent);
+    }
+
+    .ag-progress-track {
+      height: 3px;
+      border-radius: 2px;
+      background: rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+    .ag-progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+    }
+
+    .event-toast {
+      position: fixed;
+      left: 50%;
+      top: 16px;
+      transform: translateX(-50%) translateY(-4px);
+      padding: 4px 10px;
+      border-radius: 5px;
+      background: rgba(11, 13, 17, 0.85);
+      border: 1px solid rgba(240, 168, 72, 0.5);
+      color: #ffd394;
+      font-family: var(--mono);
+      font-size: 11px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 110ms ease, transform 110ms ease;
+    }
+    .event-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    .sniper-scope {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at center, rgba(0,0,0,0) 0%, rgba(0,0,0,0) 34vh, rgba(0,0,0,0.52) 38vh, rgba(0,0,0,0.985) 40.5vh, #000 100%);
+      will-change: opacity, transform;
+    }
+    .sniper-scope svg {
+      width: 82vh;
+      height: 82vh;
+      filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.85));
+      will-change: transform;
+    }
+
+    .juice-card {
+      width: 268px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      font-size: 11.5px;
+    }
+    .pack-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      margin-top: 2px;
+    }
+    .juice-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+    .juice-row {
+      display: grid;
+      grid-template-columns: 68px 1fr 32px;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+    }
+    .juice-row label { color: var(--muted); }
+    .juice-row input { width: 100%; accent-color: var(--accent); cursor: pointer; }
+    .juice-row span { text-align: right; color: var(--text); }
+
+    .toggle-row {
+      display: flex;
+      gap: 4px;
+      margin-top: 2px;
+    }
+    .mini-btn {
+      flex: 1;
+      height: 24px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,0.05);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 10.5px;
+      cursor: pointer;
+    }
+    .mini-btn.active {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: rgba(240, 168, 72, 0.16);
+    }
+
+    .controls-hint {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .controls-hint b { color: var(--text); font-weight: 500; }
+
+    .ammo-box {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      padding: 7px 13px;
+    }
+    .ammo-cur {
+      font-size: 26px;
+      font-weight: 600;
+      line-height: 1;
+      min-width: 2ch;
+      text-align: right;
+    }
+    .ammo-cur.low { color: var(--accent); }
+    .ammo-cur.empty { color: var(--danger); }
+    .ammo-max { color: var(--muted); font-size: 13px; }
+
+    .lock-prompt {
+      position: fixed;
+      left: 50%;
+      top: 56%;
+      transform: translate(-50%, -50%);
+      padding: 9px 15px;
+      border-radius: 7px;
+      background: rgba(11, 13, 17, 0.86);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text);
+      pointer-events: none;
+      transition: opacity 160ms ease;
+    }
+    .lock-prompt.hidden { opacity: 0; }
+
+    .error-banner {
+      position: fixed;
+      inset: 24px;
+      margin: auto;
+      max-width: 440px;
+      height: fit-content;
+      padding: 18px 20px;
+      border-radius: 10px;
+      background: #14171d;
+      border: 1px solid rgba(239, 83, 80, 0.5);
+      display: none;
+    }
+    .error-banner.visible { display: block; }
+    .error-banner h2 { margin: 0 0 8px; font-size: 15px; color: #f38888; }
+    .error-banner p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <canvas id="gpuCanvas"></canvas>
+
+  <div class="crosshair" id="crosshair">
+    <div class="ch-tick ch-n"></div>
+    <div class="ch-tick ch-s"></div>
+    <div class="ch-tick ch-w"></div>
+    <div class="ch-tick ch-e"></div>
+  </div>
+  <div class="sniper-scope" id="sniperScope">
+    <svg viewBox="0 0 400 400" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="200" cy="200" r="186" stroke="rgba(20,24,28,0.95)" stroke-width="10"/>
+      <line x1="14" y1="200" x2="128" y2="200" stroke="#0b0d10" stroke-width="3.2"/>
+      <line x1="272" y1="200" x2="386" y2="200" stroke="#0b0d10" stroke-width="3.2"/>
+      <line x1="200" y1="272" x2="200" y2="386" stroke="#0b0d10" stroke-width="3.2"/>
+      <line x1="128" y1="200" x2="272" y2="200" stroke="rgba(12,15,18,0.9)" stroke-width="1.1"/>
+      <line x1="200" y1="22"  x2="200" y2="272" stroke="rgba(12,15,18,0.9)" stroke-width="1.1"/>
+      <circle cx="200" cy="200" r="1.8" fill="#ef5350"/>
+      <line x1="194" y1="216" x2="206" y2="216" stroke="#0b0d10" stroke-width="1.2"/>
+      <line x1="192" y1="232" x2="208" y2="232" stroke="#0b0d10" stroke-width="1.2"/>
+      <line x1="194" y1="248" x2="206" y2="248" stroke="#0b0d10" stroke-width="1.2"/>
+      <line x1="191" y1="264" x2="209" y2="264" stroke="#0b0d10" stroke-width="1.2"/>
+      <line x1="184" y1="195" x2="184" y2="205" stroke="#0b0d10" stroke-width="1.1"/>
+      <line x1="168" y1="195" x2="168" y2="205" stroke="#0b0d10" stroke-width="1.1"/>
+      <line x1="152" y1="195" x2="152" y2="205" stroke="#0b0d10" stroke-width="1.1"/>
+      <line x1="216" y1="195" x2="216" y2="205" stroke="#0b0d10" stroke-width="1.1"/>
+      <line x1="232" y1="195" x2="232" y2="205" stroke="#0b0d10" stroke-width="1.1"/>
+      <line x1="248" y1="195" x2="248" y2="205" stroke="#0b0d10" stroke-width="1.1"/>
+    </svg>
+  </div>
+  <div class="hitmarker" id="hitmarker"></div>
+  <div class="event-toast" id="eventToast"></div>
+  <div class="lock-prompt" id="lockPrompt">Click to lock mouse (or press any Gamepad button) · WASD/LS Walk · Shift/L3 Sprint→Tac · C/B Crouch · Q/E or LB/RB Lean · RMB/LT ADS · LMB/RT Fire</div>
+
+  <div class="hud">
+    <div class="hud-row">
+      <div class="card ag-card">
+        <div class="ag-top">
+          <span class="ag-state">
+            <span class="dot" id="agDot"></span>
+            <span id="agStateName">EQUIP</span>
+          </span>
+          <span class="ag-meta" id="agMeta">Loading Synapse M4A1…</span>
+        </div>
+        <div class="ag-nodes" id="agNodes">
+          <span class="ag-pill" data-state="IDLE">IDLE</span>
+          <span class="ag-pill" data-state="ADS">ADS</span>
+          <span class="ag-pill" data-state="WALK">WALK</span>
+          <span class="ag-pill" data-state="SPRINT">SPRINT</span>
+          <span class="ag-pill" data-state="TAC_SPRINT">TAC</span>
+          <span class="ag-pill" data-state="FIRE">FIRE</span>
+          <span class="ag-pill" data-state="RELOAD">RELOAD</span>
+          <span class="ag-pill" data-state="INSPECT_MAG">INSPECT</span>
+          <span class="ag-pill" data-state="HOLSTERED">HOLST</span>
+        </div>
+        <div class="ag-progress-track">
+          <div class="ag-progress-fill" id="agProgress"></div>
+        </div>
+      </div>
+
+      <div class="card juice-card">
+        <div class="juice-head">
+          <span>Flipbook + Juice</span>
+          <span id="padBadge" style="display:none;color:var(--ok);font-weight:600;">PAD</span>
+          <span id="fpsReadout">60 fps</span>
+        </div>
+        <div class="pack-grid" id="packRow">
+          <button class="mini-btn active" data-pack="m4a1_mw">1:M4 AI</button>
+          <button class="mini-btn" data-pack="akm">2:AKM</button>
+          <button class="mini-btn" data-pack="ump">3:UMP</button>
+          <button class="mini-btn" data-pack="shotgun">4:M870</button>
+          <button class="mini-btn" data-pack="awm">5:AWM</button>
+          <button class="mini-btn" data-pack="usp">6:USP</button>
+          <button class="mini-btn" data-pack="m4a1">7:M4 3D</button>
+          <button class="mini-btn" data-pack="video">8:Video</button>
+        </div>
+        <div class="juice-row">
+          <label for="slBreath">Breathing</label>
+          <input id="slBreath" type="range" min="0" max="2.5" step="0.1" value="1.0" />
+          <span id="vBreath">1.0×</span>
+        </div>
+        <div class="juice-row">
+          <label for="slSway">Sway</label>
+          <input id="slSway" type="range" min="0" max="2.5" step="0.1" value="1.0" />
+          <span id="vSway">1.0×</span>
+        </div>
+        <div class="juice-row">
+          <label for="slKick">Kick</label>
+          <input id="slKick" type="range" min="0" max="2.5" step="0.1" value="1.0" />
+          <span id="vKick">1.0×</span>
+        </div>
+        <div class="toggle-row" id="cadenceRow">
+          <button class="mini-btn" data-hz="30">30hz</button>
+          <button class="mini-btn" data-hz="24">24hz</button>
+          <button class="mini-btn active" data-hz="15">15hz</button>
+          <button class="mini-btn" data-hz="12">12hz</button>
+        </div>
+        <div class="toggle-row">
+          <button class="mini-btn" id="btnTac">Shift: Walk→Spr→Tac</button>
+          <button class="mini-btn active" id="btnSfx">SFX: On</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-row hud-bottom">
+      <div class="card controls-hint" id="controlsHint">
+        <span><b>WASD</b> Walk</span>
+        <span><b>Shift</b> Sprint → Tac</span>
+        <span><b>C / Ctrl</b> Crouch</span>
+        <span><b>Q / E</b> Lean</span>
+        <span><b>RMB</b> ADS</span>
+        <span><b>LMB</b> Fire</span>
+        <span><b>R</b> Reload</span>
+        <span><b>I / F</b> Inspect Mag</span>
+        <span><b>1–6</b> Weapons</span>
+        <span><b>X</b> Holster</span>
+      </div>
+
+      <div class="card ammo-box">
+        <span class="ammo-cur" id="ammoCur">30</span>
+        <span class="ammo-max" id="ammoMax">/ 30</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="error-banner" id="errorBanner">
+    <h2 id="errorTitle">WebGPU Unavailable</h2>
+    <p id="errorBody"></p>
+  </div>
+
+  <script type="module">
+    const $ = (id) => document.getElementById(id);
+    const canvas = $('gpuCanvas');
+
+    function showError(title, body) {
+      $('errorTitle').textContent = title;
+      $('errorBody').textContent = body;
+      $('errorBanner').classList.add('visible');
+    }
+
+    // -------------------------------------------------------------------------
+    // Minimal 3D Mat4 math (right-handed, WebGPU depth [0, 1])
+    // -------------------------------------------------------------------------
+    function mat4Identity() {
+      const m = new Float32Array(16);
+      m[0] = m[5] = m[10] = m[15] = 1;
+      return m;
+    }
+    function mat4Perspective(fovY, aspect, near, far) {
+      const f = 1 / Math.tan(fovY * 0.5);
+      const m = new Float32Array(16);
+      m[0] = f / aspect; m[5] = f;
+      m[10] = far / (near - far); m[11] = -1;
+      m[14] = (far * near) / (near - far);
+      return m;
+    }
+    function mat4Mul(a, b) {
+      const out = new Float32Array(16);
+      for (let c = 0; c < 4; c++) {
+        for (let r = 0; r < 4; r++) {
+          out[c * 4 + r] =
+            a[0 * 4 + r] * b[c * 4 + 0] +
+            a[1 * 4 + r] * b[c * 4 + 1] +
+            a[2 * 4 + r] * b[c * 4 + 2] +
+            a[3 * 4 + r] * b[c * 4 + 3];
+        }
+      }
+      return out;
+    }
+    function mat4FromPosYawPitchRoll(pos, yaw, pitch, roll) {
+      const cy = Math.cos(yaw), sy = Math.sin(yaw);
+      const cp = Math.cos(pitch), sp = Math.sin(pitch);
+      const cr = Math.cos(roll), sr = Math.sin(roll);
+      const rx = cy * cr + sy * sp * sr, ry = cp * sr, rz = -sy * cr + cy * sp * sr;
+      const ux = -cy * sr + sy * sp * cr, uy = cp * cr, uz = sy * sr + cy * sp * cr;
+      const zx = sy * cp, zy = -sp, zz = cy * cp;
+      const view = new Float32Array(16);
+      view[0] = rx; view[4] = ry; view[8]  = rz; view[12] = -(rx * pos[0] + ry * pos[1] + rz * pos[2]);
+      view[1] = ux; view[5] = uy; view[9]  = uz; view[13] = -(ux * pos[0] + uy * pos[1] + uz * pos[2]);
+      view[2] = zx; view[6] = zy; view[10] = zz; view[14] = -(zx * pos[0] + zy * pos[1] + zz * pos[2]);
+      view[3] = 0;  view[7] = 0;  view[11] = 0;  view[15] = 1;
+      return { view, forward: [-zx, -zy, -zz], right: [rx, ry, rz], up: [ux, uy, uz] };
+    }
+    function mat4TargetHinge(cx, cy, cz, tiltRad) {
+      const c = Math.cos(tiltRad), s = Math.sin(tiltRad);
+      const m = new Float32Array(16);
+      m[0] = 1; m[5] = c; m[6] = s; m[9] = -s; m[10] = c;
+      m[12] = cx; m[13] = cy; m[14] = cz; m[15] = 1;
+      return m;
+    }
+
+    // -------------------------------------------------------------------------
+    // 3D Firing Range Blockout
+    // -------------------------------------------------------------------------
+    class MeshBuilder {
+      constructor() { this.verts = []; }
+      tri(a, b, c, color, matId = 0) {
+        const abx = b[0] - a[0], aby = b[1] - a[1], abz = b[2] - a[2];
+        const acx = c[0] - a[0], acy = c[1] - a[1], acz = c[2] - a[2];
+        let nx = aby * acz - abz * acy, ny = abz * acx - abx * acz, nz = abx * acy - aby * acx;
+        const len = Math.hypot(nx, ny, nz) || 1;
+        nx /= len; ny /= len; nz /= len;
+        for (const p of [a, b, c]) this.verts.push(p[0], p[1], p[2], nx, ny, nz, color[0], color[1], color[2], matId);
+      }
+      quad(a, b, c, d, color, matId = 0) { this.tri(a, b, c, color, matId); this.tri(a, c, d, color, matId); }
+      box(cx, cy, cz, sx, sy, sz, color, matId = 0) {
+        const hx = sx * 0.5, hy = sy * 0.5, hz = sz * 0.5;
+        const x0 = cx - hx, x1 = cx + hx, y0 = cy - hy, y1 = cy + hy, z0 = cz - hz, z1 = cz + hz;
+        this.quad([x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1], color, matId);
+        this.quad([x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y1,z0], color, matId);
+        this.quad([x1,y0,z1],[x1,y0,z0],[x1,y1,z0],[x1,y1,z1], color, matId);
+        this.quad([x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y1,z0], color, matId);
+        this.quad([x0,y1,z1],[x1,y1,z1],[x1,y1,z0],[x0,y1,z0], color, matId);
+        this.quad([x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1], color, matId);
+      }
+      toFloat32Array() { return new Float32Array(this.verts); }
+    }
+
+    function buildRangeWorldMesh() {
+      const mb = new MeshBuilder();
+      const dirt = [0.56, 0.48, 0.34], bermDirt = [0.51, 0.44, 0.31];
+      const hesco = [0.64, 0.58, 0.47], hescoDark = [0.58, 0.52, 0.42];
+      const concrete = [0.54, 0.56, 0.57], wood = [0.40, 0.32, 0.23];
+      const hillNear = [0.24, 0.28, 0.23], hillFar = [0.30, 0.34, 0.30];
+
+      mb.quad([-11, 0, 12], [11, 0, 12], [11, 0, -24], [-11, 0, -24], dirt, 0);
+      mb.box(0, 0.015, -1.8, 18, 0.03, 0.24, wood, 4);
+      mb.quad([-11, 0, -22], [11, 0, -22], [11, 3.4, -27.5], [-11, 3.4, -27.5], bermDirt, 0);
+      mb.quad([-11, 3.4, -27.5], [11, 3.4, -27.5], [11, 3.4, -32], [-11, 3.4, -32], bermDirt, 0);
+
+      for (let i = -9; i <= 9; i++) mb.box(i * 1.16, 4.35, -28.4, 1.12, 1.9, 1.15, (i % 2 === 0) ? hesco : hescoDark, 1);
+      for (let z = 10; z >= -23; z -= 1.45) {
+        const alt = (Math.round(z) & 1) ? hesco : hescoDark;
+        mb.box(-10.7, 1.35, z, 1.2, 2.7, 1.41, alt, 1);
+        mb.box(10.7, 1.35, z, 1.2, 2.7, 1.41, alt, 1);
+      }
+      for (let x = -9.5; x <= 9.5; x += 1.5) mb.box(x, 1.35, 11.2, 1.46, 2.7, 1.2, hescoDark, 1);
+
+      // Lean-peek cover barricades on left & right of firing lane!
+      mb.box(-2.4, 1.05, -2.6, 1.35, 2.1, 0.14, wood, 4);
+      mb.box( 2.8, 1.05, -4.4, 1.35, 2.1, 0.14, wood, 4);
+      mb.box(-8.4, 0.25, -19.2, 0.9, 0.5, 0.55, concrete, 4);
+      mb.box(-7.5, 0.25, -19.0, 0.8, 0.5, 0.55, concrete, 4);
+      mb.box(-7.9, 0.72, -19.1, 0.85, 0.45, 0.52, concrete, 4);
+
+      mb.box(5.4, 0.85, 2.0, 2.4, 0.1, 1.0, wood, 4);
+      mb.box(4.4, 0.42, 1.6, 0.1, 0.85, 0.1, wood, 4);
+      mb.box(6.4, 0.42, 1.6, 0.1, 0.85, 0.1, wood, 4);
+      mb.box(4.4, 0.42, 2.4, 0.1, 0.85, 0.1, wood, 4);
+      mb.box(6.4, 0.42, 2.4, 0.1, 0.85, 0.1, wood, 4);
+      mb.box(5.0, 1.06, 1.9, 0.45, 0.32, 0.24, [0.23, 0.29, 0.20], 4);
+
+      const buildHill = (cx, cz, rx, h, rz, col) => {
+        const segs = 12, apex = [cx, h, cz];
+        for (let i = 0; i < segs; i++) {
+          const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
+          mb.tri([cx + Math.cos(a0) * rx, -1, cz + Math.sin(a0) * rz], apex, [cx + Math.cos(a1) * rx, -1, cz + Math.sin(a1) * rz], col, 3);
+        }
+      };
+      buildHill(-4, -68, 22, 16.5, 18, hillNear);
+      buildHill(16, -78, 32, 22.0, 24, hillFar);
+      buildHill(-30, -82, 28, 12.0, 20, hillFar);
+      buildHill(44, -65, 24, 19.0, 20, hillNear);
+
+      for (const tx of [-3.6, 0, 3.6]) mb.box(tx, 0.55, -22.5, 0.08, 1.1, 0.08, [0.22, 0.22, 0.24], 4);
+      return mb.toFloat32Array();
+    }
+
+    function buildTargetMesh() {
+      const mb = new MeshBuilder();
+      const white = [0.91, 0.92, 0.93];
+      mb.box(0, 0.36, 0, 0.48, 0.62, 0.04, white, 2);
+      mb.box(0, 0.76, 0, 0.18, 0.18, 0.04, white, 2);
+      return mb.toFloat32Array();
+    }
+
+    // -------------------------------------------------------------------------
+    // WGSL Shaders (Sky + 3D Range + Hard-Cut RGBA Flipbook w/ Lean Pivot Roll)
+    // -------------------------------------------------------------------------
+    const SKY_WGSL = /* wgsl */ `
+      struct SkyU { camForward: vec4<f32>, camRight: vec4<f32>, camUp: vec4<f32>, params: vec4<f32>, };
+      @group(0) @binding(0) var<uniform> s: SkyU;
+      struct VSOut { @builtin(position) pos: vec4<f32>, @location(0) ndc: vec2<f32>, };
+      @vertex fn vsMain(@builtin(vertex_index) vid: u32) -> VSOut {
+        var pts = array<vec2<f32>, 3>(vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+        return VSOut(vec4(pts[vid], 0.9999, 1.0), pts[vid]);
+      }
+      @fragment fn fsMain(in: VSOut) -> @location(0) vec4<f32> {
+        let dir = normalize(
+          s.camForward.xyz +
+          s.camRight.xyz * (in.ndc.x * s.params.x * s.params.y) +
+          s.camUp.xyz * (in.ndc.y * s.params.x)
+        );
+        let h = clamp(dir.y, -0.2, 1.0);
+        let horizon = vec3(0.77, 0.80, 0.83);
+        let zenith  = vec3(0.64, 0.69, 0.74);
+        let ground  = vec3(0.36, 0.34, 0.29);
+        var col = select(
+          mix(horizon, zenith, pow(max(h, 0.0), 0.65)),
+          mix(horizon, ground, clamp(-h * 5.0, 0.0, 1.0)),
+          h < 0.0
+        );
+        let c = sin(dir.x * 7.0 + dir.z * 4.0) * sin(dir.z * 6.0 - dir.x * 3.0);
+        col += vec3(0.025) * c * smoothstep(0.02, 0.4, h);
+        return vec4(col, 1.0);
+      }
+    `;
+
+    const WORLD_WGSL = /* wgsl */ `
+      struct SceneU { viewProj: mat4x4<f32>, model: mat4x4<f32>, camPos: vec4<f32>, muzzleLight: vec4<f32>, extra: vec4<f32>, };
+      @group(0) @binding(0) var<uniform> u: SceneU;
+      struct VSIn { @location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) color: vec3<f32>, @location(3) matId: f32, };
+      struct VSOut { @builtin(position) clipPos: vec4<f32>, @location(0) worldPos: vec3<f32>, @location(1) worldNormal: vec3<f32>, @location(2) color: vec3<f32>, @location(3) matId: f32, };
+      @vertex fn vsMain(in: VSIn) -> VSOut {
+        let wp = u.model * vec4(in.pos, 1.0);
+        let wn = normalize((u.model * vec4(in.normal, 0.0)).xyz);
+        return VSOut(u.viewProj * wp, wp.xyz, wn, in.color, in.matId);
+      }
+      fn hash2(p: vec2<f32>) -> f32 { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+      @fragment fn fsMain(in: VSOut) -> @location(0) vec4<f32> {
+        let n = normalize(in.worldNormal);
+        var albedo = in.color;
+        let mid = i32(round(in.matId));
+        if (mid == 0) {
+          albedo *= (1.0 + (hash2(floor(in.worldPos.xz * 6.0)) - 0.5) * 0.14 + (hash2(floor(in.worldPos.xz * 1.4)) - 0.5) * 0.10);
+          albedo *= mix(0.76, 1.0, smoothstep(0.0, 1.6, min(abs(in.worldPos.x - 10.0), abs(in.worldPos.x + 10.0))));
+        } else if (mid == 1) {
+          let uCoord = select(in.worldPos.z, in.worldPos.x, abs(n.z) > 0.5);
+          let wire = smoothstep(0.42, 0.48, max(abs(fract(uCoord * 4.5) - 0.5), abs(fract(in.worldPos.y * 4.5) - 0.5)));
+          albedo = mix(albedo, albedo * 0.72, wire * 0.55) * mix(0.78, 1.0, smoothstep(0.0, 0.6, in.worldPos.y));
+        } else if (mid == 2) {
+          albedo = mix(albedo, vec3(1.0, 0.85, 0.45), u.extra.x);
+        } else if (mid == 3) {
+          albedo *= (1.0 + (hash2(floor(in.worldPos.xz * 0.5)) - 0.5) * 0.16);
+        }
+        let sunDir = normalize(vec3(0.35, 0.85, 0.40));
+        let ndl = max(dot(n, sunDir), 0.0);
+        let hemi = mix(vec3(0.42, 0.39, 0.34), vec3(0.80, 0.84, 0.89), n.y * 0.5 + 0.5);
+        var lit = albedo * (hemi * 0.78 + vec3(0.98, 0.96, 0.92) * ndl * 0.38);
+        if (u.muzzleLight.w > 0.01) {
+          let toLight = u.muzzleLight.xyz - in.worldPos;
+          lit += albedo * vec3(1.0, 0.72, 0.34) * (u.muzzleLight.w / (dot(toLight, toLight) + 1.5) * max(dot(n, normalize(toLight)), 0.15) * 6.5);
+        }
+        let fogAmt = clamp((length(in.worldPos - u.camPos.xyz) - 16.0) / 88.0, 0.0, 0.82);
+        return vec4(mix(lit, vec3(0.75, 0.78, 0.81), fogAmt), 1.0);
+      }
+    `;
+
+    // Hard-cut discrete RGBA WebGPU flipbook viewmodel pass + VM sway & stock-pivoted Lean roll
+    const FLIPBOOK_VM_WGSL = /* wgsl */ `
+      struct VmU {
+        frameIndex: u32,
+        cols: u32,
+        rows: u32,
+        framesPerPage: u32,
+        atlasWidth: f32,
+        atlasHeight: f32,
+        aspectFixX: f32,
+        aspectFixY: f32,
+        muzzleFlash: f32,
+        vmRoll: f32,      // radians: viewmodel roll (Q/E lean + strafe/turn banking)
+        isAds: f32,
+        swayX: f32,       // UV shift X (strafe + mouse turn lag + walk bob)
+        swayY: f32,       // UV shift Y (mouse pitch lag + walk bob + land dip)
+        _pad0: f32,
+        _pad1: f32,
+        _pad2: f32,
+      };
+      @group(0) @binding(0) var<uniform> v: VmU;
+      @group(0) @binding(1) var samp: sampler;
+      @group(0) @binding(2) var flipbookTex: texture_2d_array<f32>;
+
+      struct VSOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32>, };
+      @vertex fn vsMain(@builtin(vertex_index) vid: u32) -> VSOut {
+        var pts = array<vec2<f32>, 3>(vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+        return VSOut(vec4(pts[vid], 0.0, 1.0), vec2((pts[vid].x + 1.0) * 0.5, (1.0 - pts[vid].y) * 0.5));
+      }
+
+      @fragment fn fsMain(in: VSOut) -> @location(0) vec4<f32> {
+        // Center-anchored cover crop locked to (0.5, 0.5)
+        var uv = vec2(
+          0.5 + (in.uv.x - 0.5) * v.aspectFixX,
+          0.5 + (in.uv.y - 0.5) * v.aspectFixY
+        );
+
+        // Apply viewmodel sway (strafe/turn lag + roll banking + Q/E lean cant) with subtle overscan
+        // so sleeve/arm bottom edges never detach from the viewport border.
+        let mag = abs(v.vmRoll) + abs(v.swayX) * 2.2 + abs(v.swayY) * 2.2;
+        if (mag > 0.0005) {
+          let pivot = mix(vec2(0.5, 0.72), vec2(0.5, 0.50), v.isAds);
+          let aspect = 16.0 / 9.0;
+          var p = (uv - pivot) * vec2(aspect, 1.0);
+          let overscan = 1.0 / (1.0 + abs(v.vmRoll) * 0.55 + abs(v.swayX) * 2.1 + abs(v.swayY) * 2.1);
+          p *= overscan;
+          let c = cos(-v.vmRoll);
+          let s = sin(-v.vmRoll);
+          p = vec2(p.x * c - p.y * s, p.x * s + p.y * c);
+          uv = p / vec2(aspect, 1.0) + pivot - vec2(v.swayX, v.swayY);
+        }
+
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+          discard;
+        }
+
+        let page = v.frameIndex / v.framesPerPage;
+        let local = v.frameIndex % v.framesPerPage;
+        let col = local % v.cols;
+        let row = local / v.cols;
+
+        let cellSize = vec2(1.0 / f32(v.cols), 1.0 / f32(v.rows));
+        let halfTexel = vec2(0.5 / v.atlasWidth, 0.5 / v.atlasHeight);
+        let uvMin = vec2(f32(col), f32(row)) * cellSize + halfTexel;
+        let uvMax = vec2(f32(col + 1u), f32(row + 1u)) * cellSize - halfTexel;
+        let atlasUV = mix(uvMin, uvMax, uv);
+
+        var tex = textureSampleLevel(flipbookTex, samp, atlasUV, i32(page), 0.0);
+
+        // Subtle warm screen-space flash kiss only for packs without baked Blender muzzle bounce
+        if (v.muzzleFlash > 0.01) {
+          let flashCenter = mix(vec2(0.57, 0.60), vec2(0.50, 0.54), v.isAds);
+          let d = length((uv - flashCenter) * vec2(1.78, 1.0));
+          let surfBounce = exp(-d * d * 7.0) * v.muzzleFlash * 0.22;
+          tex = vec4(tex.rgb + vec3(1.0, 0.65, 0.25) * (surfBounce * tex.a), tex.a);
+        }
+        return tex;
+      }
+    `;
+
+    // 2D Instanced Blender VFX Atlas Pass (Muzzle Flashes Additive + Brass Casings + Barrel Smoke)
+    const VFX_2D_WGSL = /* wgsl */ `
+      struct Sprite2D {
+        posSize: vec4<f32>,           // xy = screen UV (0..1), zw = size in screen UV
+        rotTileAlphaBoost: vec4<f32>, // x = rotRad, y = tileIdx (0..15), z = alpha, w = boost
+        tint: vec4<f32>,              // rgb tint, w = aspect
+      };
+      @group(0) @binding(0) var<storage, read> sprites: array<Sprite2D>;
+      @group(0) @binding(1) var samp: sampler;
+      @group(0) @binding(2) var vfxTex: texture_2d<f32>;
+
+      struct VSOut {
+        @builtin(position) pos: vec4<f32>,
+        @location(0) uv: vec2<f32>,
+        @location(1) alphaBoost: vec2<f32>,
+        @location(2) tint: vec3<f32>,
+      };
+
+      @vertex fn vsMain(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> VSOut {
+        var corners = array<vec2<f32>, 6>(
+          vec2(-0.5, -0.5), vec2(0.5, -0.5), vec2(0.5, 0.5),
+          vec2(-0.5, -0.5), vec2(0.5,  0.5), vec2(-0.5, 0.5)
+        );
+        let sp = sprites[iid];
+        let local = corners[vid];
+        let c = cos(sp.rotTileAlphaBoost.x);
+        let s = sin(sp.rotTileAlphaBoost.x);
+        let rot = vec2(local.x * c - local.y * s, local.x * s + local.y * c);
+        let suv = sp.posSize.xy + rot * sp.posSize.zw;
+        let ndc = vec2(suv.x * 2.0 - 1.0, 1.0 - suv.y * 2.0);
+
+        let tile = u32(round(sp.rotTileAlphaBoost.y));
+        let col = f32(tile % 4u);
+        let row = f32(tile / 4u);
+        let u0 = (col + 0.015) * 0.25;
+        let u1 = (col + 0.985) * 0.25;
+        let v0 = (row + 0.015) * 0.25;
+        let v1 = (row + 0.985) * 0.25;
+        let qv = local + vec2(0.5, 0.5);
+        let tuv = vec2(mix(u0, u1, qv.x), mix(v0, v1, qv.y));
+
+        return VSOut(vec4(ndc, 0.0, 1.0), tuv, sp.rotTileAlphaBoost.zw, sp.tint.rgb);
+      }
+
+      @fragment fn fsMain(in: VSOut) -> @location(0) vec4<f32> {
+        let t = textureSample(vfxTex, samp, in.uv);
+        let a = t.a * in.alphaBoost.x;
+        if (a < 0.004) { discard; }
+        return vec4(t.rgb * in.tint * in.alphaBoost.y, a);
+      }
+    `;
+
+    // 3D World-Space VFX Pass (Bullet Tracers + Steel Impact Sparks + Dirt Dust)
+    const VFX_3D_WGSL = /* wgsl */ `
+      struct Vfx3DU { viewProj: mat4x4<f32>, };
+      @group(0) @binding(0) var<uniform> u: Vfx3DU;
+      struct VSIn { @location(0) pos: vec3<f32>, @location(1) col: vec4<f32>, };
+      struct VSOut { @builtin(position) pos: vec4<f32>, @location(0) col: vec4<f32>, };
+      @vertex fn vsMain(in: VSIn) -> VSOut {
+        return VSOut(u.viewProj * vec4(in.pos, 1.0), in.col);
+      }
+      @fragment fn fsMain(in: VSOut) -> @location(0) vec4<f32> {
+        return in.col;
+      }
+    `;
+
+    // -------------------------------------------------------------------------
+    // Audio SFX
+    // -------------------------------------------------------------------------
+    let audioCtx = null, sfxEnabled = true;
+    function ensureAudio() {
+      if (!sfxEnabled) return null;
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        audioCtx = new AC();
+      }
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      return audioCtx;
+    }
+    let softClipCurve = null;
+    function getSoftClipCurve() {
+      if (softClipCurve) return softClipCurve;
+      softClipCurve = new Float32Array(1024);
+      for (let i = 0; i < 1024; i++) {
+        const x = (i * 2) / 1023 - 1;
+        softClipCurve[i] = Math.tanh(x * 3.4);
+      }
+      return softClipCurve;
+    }
+    function playShotSfx(packKey = 'm4a1', category = 'rifle') {
+      const ac = ensureAudio(); if (!ac) return;
+      const now = ac.currentTime;
+      if (category === 'shotgun') {
+        // 4-Layer Punchy 12-Gauge Cannon Blast: transient crack + saturated sub-thump + low-mid roar + outdoor tail!
+        const shaper = ac.createWaveShaper();
+        shaper.curve = getSoftClipCurve();
+        const master = ac.createGain();
+        master.gain.setValueAtTime(0.88, now);
+        shaper.connect(master).connect(ac.destination);
+
+        // Layer 1: Razor-sharp 32ms supersonic muzzle slap
+        const crackBuf = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.036), ac.sampleRate);
+        const cd = crackBuf.getChannelData(0);
+        for (let i = 0; i < cd.length; i++) cd[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / cd.length, 2.0);
+        const crack = ac.createBufferSource(); crack.buffer = crackBuf;
+        const hp = ac.createBiquadFilter(); hp.type = 'bandpass'; hp.frequency.setValueAtTime(2400, now); hp.Q.value = 0.7;
+        const cg = ac.createGain(); cg.gain.setValueAtTime(0.95, now); cg.gain.exponentialRampToValueAtTime(0.001, now + 0.036);
+        crack.connect(hp).connect(cg).connect(shaper); crack.start(now);
+
+        // Layer 2: Heavy low-mid chest cannon boom + outdoor range decay
+        const boomBuf = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.42), ac.sampleRate);
+        const bd = boomBuf.getChannelData(0);
+        for (let i = 0; i < bd.length; i++) bd[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bd.length, 1.55);
+        const boom = ac.createBufferSource(); boom.buffer = boomBuf;
+        const lp = ac.createBiquadFilter(); lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(1350, now);
+        lp.frequency.exponentialRampToValueAtTime(115, now + 0.38);
+        const bg = ac.createGain(); bg.gain.setValueAtTime(0.85, now); bg.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+        boom.connect(lp).connect(bg).connect(shaper); boom.start(now);
+
+        // Layer 3: Sub-bass punch drop (145Hz -> 24Hz)
+        const sub = ac.createOscillator(), sg = ac.createGain();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(148, now);
+        sub.frequency.exponentialRampToValueAtTime(24, now + 0.19);
+        sg.gain.setValueAtTime(0.98, now); sg.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
+        sub.connect(sg).connect(shaper); sub.start(now); sub.stop(now + 0.22);
+
+        // Layer 4: Punchy mid-body triangle knock
+        const body = ac.createOscillator(), bodyG = ac.createGain();
+        body.type = 'triangle';
+        body.frequency.setValueAtTime(240, now);
+        body.frequency.exponentialRampToValueAtTime(46, now + 0.11);
+        bodyG.gain.setValueAtTime(0.65, now); bodyG.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+        body.connect(bodyG).connect(shaper); body.start(now); body.stop(now + 0.13);
+        return;
+      }
+
+      const presets = {
+        rifle:   { dur: 0.16, bpStart: 1600, bpEnd: 240, q: 0.75, nGain: 0.36, nPow: 2.8, oStart: 165, oEnd: 38, oDur: 0.09, oGain: 0.32 },
+        akm:     { dur: 0.20, bpStart: 1300, bpEnd: 175, q: 0.70, nGain: 0.42, nPow: 2.3, oStart: 145, oEnd: 32, oDur: 0.12, oGain: 0.42 },
+        smg:     { dur: 0.11, bpStart: 1900, bpEnd: 310, q: 0.95, nGain: 0.28, nPow: 3.4, oStart: 195, oEnd: 48, oDur: 0.07, oGain: 0.26 },
+        sniper:  { dur: 0.38, bpStart: 1550, bpEnd: 120, q: 0.58, nGain: 0.58, nPow: 1.6, oStart: 155, oEnd: 26, oDur: 0.20, oGain: 0.60 },
+        pistol:  { dur: 0.13, bpStart: 1150, bpEnd: 190, q: 0.90, nGain: 0.32, nPow: 3.2, oStart: 130, oEnd: 34, oDur: 0.09, oGain: 0.36 },
+      };
+      const p = presets[packKey === 'akm' ? 'akm' : category] || presets.rifle;
+      const buf = ac.createBuffer(1, Math.floor(ac.sampleRate * p.dur), ac.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, p.nPow);
+      const noise = ac.createBufferSource(); noise.buffer = buf;
+      const bp = ac.createBiquadFilter(); bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(p.bpStart, now);
+      bp.frequency.exponentialRampToValueAtTime(p.bpEnd, now + p.dur);
+      bp.Q.value = p.q;
+      const gain = ac.createGain(); gain.gain.setValueAtTime(p.nGain, now); gain.gain.exponentialRampToValueAtTime(0.001, now + p.dur);
+      noise.connect(bp).connect(gain).connect(ac.destination); noise.start(now);
+
+      const osc = ac.createOscillator(), og = ac.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(p.oStart, now);
+      osc.frequency.exponentialRampToValueAtTime(p.oEnd, now + p.oDur);
+      og.gain.setValueAtTime(p.oGain, now); og.gain.exponentialRampToValueAtTime(0.001, now + p.oDur);
+      osc.connect(og).connect(ac.destination); osc.start(now); osc.stop(now + p.oDur + 0.01);
+    }
+    function playPumpSfx() {
+      const ac = ensureAudio(); if (!ac) return;
+      const t0 = ac.currentTime + 0.19;
+      // Crisp 2-stroke metallic CHICK-CHACK pump rack (filtered metallic slide noise + hard latch clack)
+      for (const [dt, fNoise, fClack, amp] of [[0, 1850, 920, 0.22], [0.145, 2450, 1280, 0.26]]) {
+        const dur = 0.075;
+        const nb = ac.createBuffer(1, Math.floor(ac.sampleRate * dur), ac.sampleRate);
+        const nd = nb.getChannelData(0);
+        for (let i = 0; i < nd.length; i++) nd[i] = (Math.random() * 2 - 1) * Math.sin((i / nd.length) * Math.PI);
+        const ns = ac.createBufferSource(); ns.buffer = nb;
+        const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.setValueAtTime(fNoise, t0 + dt); bp.Q.value = 3.2;
+        const ng = ac.createGain(); ng.gain.setValueAtTime(amp, t0 + dt); ng.gain.exponentialRampToValueAtTime(0.001, t0 + dt + dur);
+        ns.connect(bp).connect(ng).connect(ac.destination); ns.start(t0 + dt);
+
+        const cl = ac.createOscillator(), cg = ac.createGain();
+        cl.type = 'triangle';
+        cl.frequency.setValueAtTime(fClack, t0 + dt + 0.025);
+        cl.frequency.exponentialRampToValueAtTime(fClack * 0.35, t0 + dt + 0.065);
+        cg.gain.setValueAtTime(amp * 0.75, t0 + dt + 0.025);
+        cg.gain.exponentialRampToValueAtTime(0.001, t0 + dt + 0.07);
+        cl.connect(cg).connect(ac.destination); cl.start(t0 + dt + 0.025); cl.stop(t0 + dt + 0.075);
+      }
+    }
+    function playScopeClickSfx() {
+      const ac = ensureAudio(); if (!ac) return;
+      const now = ac.currentTime, osc = ac.createOscillator(), g = ac.createGain();
+      osc.type = 'sine'; osc.frequency.setValueAtTime(520, now); osc.frequency.exponentialRampToValueAtTime(190, now + 0.028);
+      g.gain.setValueAtTime(0.045, now); g.gain.exponentialRampToValueAtTime(0.0008, now + 0.03);
+      osc.connect(g).connect(ac.destination); osc.start(now); osc.stop(now + 0.035);
+    }
+    function playBoltSfx() {
+      const ac = ensureAudio(); if (!ac) return;
+      const t0 = ac.currentTime + 0.30;
+      for (const [dt, f0] of [[0, 1450], [0.11, 1180], [0.22, 1680]]) {
+        const osc = ac.createOscillator(), g = ac.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(f0, t0 + dt);
+        osc.frequency.exponentialRampToValueAtTime(f0 * 0.45, t0 + dt + 0.032);
+        g.gain.setValueAtTime(0.06, t0 + dt);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + dt + 0.036);
+        osc.connect(g).connect(ac.destination); osc.start(t0 + dt); osc.stop(t0 + dt + 0.04);
+      }
+    }
+    function playClickSfx(freq = 1600) {
+      const ac = ensureAudio(); if (!ac) return;
+      const now = ac.currentTime, osc = ac.createOscillator(), g = ac.createGain();
+      osc.type = 'square'; osc.frequency.setValueAtTime(freq, now); osc.frequency.exponentialRampToValueAtTime(freq * 0.3, now + 0.025);
+      g.gain.setValueAtTime(0.09, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.025);
+      osc.connect(g).connect(ac.destination); osc.start(now); osc.stop(now + 0.03);
+    }
+    function playSteelPing() {
+      const ac = ensureAudio(); if (!ac) return;
+      const now = ac.currentTime + 0.045;
+      for (const [freq, amp, dec] of [[1840, 0.14, 0.34], [2790, 0.09, 0.22], [4120, 0.05, 0.12]]) {
+        const osc = ac.createOscillator(), g = ac.createGain();
+        osc.type = 'sine'; osc.frequency.setValueAtTime(freq + (Math.random() - 0.5) * 40, now);
+        g.gain.setValueAtTime(amp, now); g.gain.exponentialRampToValueAtTime(0.0008, now + dec);
+        osc.connect(g).connect(ac.destination); osc.start(now); osc.stop(now + dec + 0.02);
+      }
+    }
+    function playBrassClinkSfx() {
+      const ac = ensureAudio(); if (!ac) return;
+      const t0 = ac.currentTime + 0.32 + Math.random() * 0.14;
+      for (const [dt, freq, amp] of [[0, 4200, 0.028], [0.055, 4850, 0.016]]) {
+        const osc = ac.createOscillator(), g = ac.createGain();
+        osc.type = 'sine'; osc.frequency.setValueAtTime(freq + (Math.random() - 0.5) * 320, t0 + dt);
+        g.gain.setValueAtTime(amp, t0 + dt); g.gain.exponentialRampToValueAtTime(0.0005, t0 + dt + 0.045);
+        osc.connect(g).connect(ac.destination); osc.start(t0 + dt); osc.stop(t0 + dt + 0.055);
+      }
+    }
+    function playDirtThudSfx() {
+      const ac = ensureAudio(); if (!ac) return;
+      const now = ac.currentTime + 0.04;
+      const osc = ac.createOscillator(), g = ac.createGain();
+      osc.type = 'triangle'; osc.frequency.setValueAtTime(110, now); osc.frequency.exponentialRampToValueAtTime(36, now + 0.06);
+      g.gain.setValueAtTime(0.08, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+      osc.connect(g).connect(ac.destination); osc.start(now); osc.stop(now + 0.07);
+    }
+
+    class Spring {
+      constructor(k, d) { this.x = 0; this.v = 0; this.target = 0; this.k = k; this.d = d; }
+      impulse(dv) { this.v += dv; }
+      step(dt) {
+        const h = dt * 0.5;
+        for (let i = 0; i < 2; i++) {
+          this.v += (-this.k * (this.x - this.target) - this.d * this.v) * h;
+          this.x += this.v * h;
+        }
+        return this.x;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Main
+    // -------------------------------------------------------------------------
+    async function main() {
+      if (!navigator.gpu) {
+        showError('WebGPU unavailable', 'Open this URL in Chrome, Edge, or Safari with WebGPU enabled.');
+        return;
+      }
+
+      const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+      if (!adapter) { showError('No WebGPU adapter', 'navigator.gpu.requestAdapter() returned null.'); return; }
+      const device = await adapter.requestDevice();
+      const ctx = canvas.getContext('webgpu');
+      const format = navigator.gpu.getPreferredCanvasFormat();
+      ctx.configure({ device, format, alphaMode: 'opaque' });
+
+      // Upload 3D range geometry
+      const worldVerts = buildRangeWorldMesh();
+      const worldVbo = device.createBuffer({ size: worldVerts.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+      device.queue.writeBuffer(worldVbo, 0, worldVerts);
+      const worldVertCount = worldVerts.length / 10;
+
+      const targetVerts = buildTargetMesh();
+      const targetVbo = device.createBuffer({ size: targetVerts.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+      device.queue.writeBuffer(targetVbo, 0, targetVerts);
+      const targetVertCount = targetVerts.length / 10;
+
+      const skyUBuf = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      const vmUBuf  = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      const DRAW_SLOTS = 4, SLOT_STRIDE = 256;
+      const sceneUBuf = device.createBuffer({ size: DRAW_SLOTS * SLOT_STRIDE, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+
+      const skyMod = device.createShaderModule({ code: SKY_WGSL });
+      const skyPipeline = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module: skyMod, entryPoint: 'vsMain' },
+        fragment: { module: skyMod, entryPoint: 'fsMain', targets: [{ format }] },
+        primitive: { topology: 'triangle-list' },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'always' },
+      });
+
+      const worldMod = device.createShaderModule({ code: WORLD_WGSL });
+      const worldPipeline = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: {
+          module: worldMod,
+          entryPoint: 'vsMain',
+          buffers: [{
+            arrayStride: 40,
+            attributes: [
+              { shaderLocation: 0, offset: 0,  format: 'float32x3' },
+              { shaderLocation: 1, offset: 12, format: 'float32x3' },
+              { shaderLocation: 2, offset: 24, format: 'float32x3' },
+              { shaderLocation: 3, offset: 36, format: 'float32' },
+            ],
+          }],
+        },
+        fragment: { module: worldMod, entryPoint: 'fsMain', targets: [{ format }] },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
+      });
+
+      const vmMod = device.createShaderModule({ code: FLIPBOOK_VM_WGSL });
+      const vmPipeline = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module: vmMod, entryPoint: 'vsMain' },
+        fragment: {
+          module: vmMod,
+          entryPoint: 'fsMain',
+          targets: [{
+            format,
+            blend: {
+              color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+              alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+            },
+          }],
+        },
+        primitive: { topology: 'triangle-list' },
+      });
+
+      const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+
+      // 2D Blender VFX Atlas Pipelines (Additive for Muzzle Flashes + Alpha for Brass & Smoke)
+      const MAX_2D_SPRITES = 96;
+      const vfx2dBuf = device.createBuffer({ size: MAX_2D_SPRITES * 48, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+      const vfx2dData = new Float32Array(MAX_2D_SPRITES * 12);
+      const vfx2dMod = device.createShaderModule({ code: VFX_2D_WGSL });
+      const vfx2dAddPipeline = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module: vfx2dMod, entryPoint: 'vsMain' },
+        fragment: {
+          module: vfx2dMod,
+          entryPoint: 'fsMain',
+          targets: [{
+            format,
+            blend: {
+              color: { srcFactor: 'src-alpha', dstFactor: 'one', operation: 'add' },
+              alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' },
+            },
+          }],
+        },
+        primitive: { topology: 'triangle-list' },
+      });
+      const vfx2dAlphaPipeline = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module: vfx2dMod, entryPoint: 'vsMain' },
+        fragment: {
+          module: vfx2dMod,
+          entryPoint: 'fsMain',
+          targets: [{
+            format,
+            blend: {
+              color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+              alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+            },
+          }],
+        },
+        primitive: { topology: 'triangle-list' },
+      });
+
+      // Load Blender VFX Sprite Atlas (vfx/vfx_atlas.png)
+      let vfx2dAddBG = null, vfx2dAlphaBG = null;
+      (async () => {
+        try {
+          const r = await fetch(`vfx/vfx_atlas.png?v=${Date.now()}`);
+          if (!r.ok) return;
+          const bmp = await createImageBitmap(await r.blob());
+          const vfxTex = device.createTexture({
+            size: [bmp.width, bmp.height],
+            format: 'rgba8unorm',
+            usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+          });
+          device.queue.copyExternalImageToTexture({ source: bmp }, { texture: vfxTex }, [bmp.width, bmp.height]);
+          bmp.close();
+          const view = vfxTex.createView();
+          vfx2dAddBG = device.createBindGroup({
+            layout: vfx2dAddPipeline.getBindGroupLayout(0),
+            entries: [
+              { binding: 0, resource: { buffer: vfx2dBuf } },
+              { binding: 1, resource: sampler },
+              { binding: 2, resource: view },
+            ],
+          });
+          vfx2dAlphaBG = device.createBindGroup({
+            layout: vfx2dAlphaPipeline.getBindGroupLayout(0),
+            entries: [
+              { binding: 0, resource: { buffer: vfx2dBuf } },
+              { binding: 1, resource: sampler },
+              { binding: 2, resource: view },
+            ],
+          });
+        } catch {}
+      })();
+
+      // 3D World-Space VFX Pipelines (Tracers + Steel Sparks Additive, Dirt Dust Alpha)
+      const MAX_3D_VERTS = 1800;
+      const vfx3dUBuf = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      const vfx3dAddVbo = device.createBuffer({ size: MAX_3D_VERTS * 28, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+      const vfx3dAlphaVbo = device.createBuffer({ size: MAX_3D_VERTS * 28, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+      const vfx3dAddVerts = new Float32Array(MAX_3D_VERTS * 7);
+      const vfx3dAlphaVerts = new Float32Array(MAX_3D_VERTS * 7);
+      const vfx3dMod = device.createShaderModule({ code: VFX_3D_WGSL });
+      const vfx3dBufLayout = [{
+        arrayStride: 28,
+        attributes: [
+          { shaderLocation: 0, offset: 0, format: 'float32x3' },
+          { shaderLocation: 1, offset: 12, format: 'float32x4' },
+        ],
+      }];
+      const vfx3dAddPipeline = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module: vfx3dMod, entryPoint: 'vsMain', buffers: vfx3dBufLayout },
+        fragment: {
+          module: vfx3dMod, entryPoint: 'fsMain',
+          targets: [{
+            format,
+            blend: {
+              color: { srcFactor: 'src-alpha', dstFactor: 'one', operation: 'add' },
+              alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' },
+            },
+          }],
+        },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less' },
+      });
+      const vfx3dAlphaPipeline = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module: vfx3dMod, entryPoint: 'vsMain', buffers: vfx3dBufLayout },
+        fragment: {
+          module: vfx3dMod, entryPoint: 'fsMain',
+          targets: [{
+            format,
+            blend: {
+              color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+              alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+            },
+          }],
+        },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less' },
+      });
+      const vfx3dAddBG = device.createBindGroup({
+        layout: vfx3dAddPipeline.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: { buffer: vfx3dUBuf } }],
+      });
+      const vfx3dAlphaBG = device.createBindGroup({
+        layout: vfx3dAlphaPipeline.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: { buffer: vfx3dUBuf } }],
+      });
+      const skyBG = device.createBindGroup({
+        layout: skyPipeline.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: { buffer: skyUBuf } }],
+      });
+      const sceneBGs = Array.from({ length: DRAW_SLOTS }, (_, i) => device.createBindGroup({
+        layout: worldPipeline.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: { buffer: sceneUBuf, offset: i * SLOT_STRIDE, size: 176 } }],
+      }));
+
+      let depthTex = null;
+      function resize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
+        canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+        if (depthTex) depthTex.destroy();
+        depthTex = device.createTexture({
+          size: [canvas.width, canvas.height],
+          format: 'depth24plus',
+          usage: GPUTextureUsage.RENDER_ATTACHMENT,
+        });
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      // -----------------------------------------------------------------------
+      // Swappable 6-Weapon Synapse Armory (+ Video M4 Reference)
+      // -----------------------------------------------------------------------
+      const LOADOUT_ORDER = ['m4a1_mw', 'akm', 'ump', 'shotgun', 'awm', 'usp'];
+      const PACK_CONFIG = {
+        m4a1_mw: { label: 'M4A1 MW (AI)',    manifest: 'synapse_m4a1_mw/manifest.json', defaultMag: 30, defaultFireRate: 0.092, category: 'rifle',   isPistol: false },
+        akm:     { label: 'AKM 7.62',        manifest: 'synapse_akm/manifest.json',     defaultMag: 30, defaultFireRate: 0.105, category: 'rifle',   isPistol: false },
+        ump:     { label: 'UMP .45 SMG',     manifest: 'synapse_ump/manifest.json',     defaultMag: 25, defaultFireRate: 0.082, category: 'smg',     isPistol: false },
+        shotgun: { label: 'M870 Shotgun',    manifest: 'synapse_shotgun/manifest.json', defaultMag: 8,  defaultFireRate: 0.68,  category: 'shotgun', isPistol: false },
+        awm:     { label: 'AWM .338 Sniper', manifest: 'synapse_awm/manifest.json',     defaultMag: 5,  defaultFireRate: 0.92,  category: 'sniper',  isPistol: false },
+        usp:     { label: 'USP .45 Sidearm', manifest: 'synapse_usp/manifest.json',     defaultMag: 12, defaultFireRate: 0.145, category: 'pistol',  isPistol: true  },
+        m4a1:    { label: 'M4A1 (Raw 3D)',   manifest: 'synapse_m4a1/manifest.json',    defaultMag: 30, defaultFireRate: 0.092, category: 'rifle',   isPistol: false },
+        video:   { label: 'Video M4',        manifest: 'flipbook_rgba/manifest.json',   defaultMag: 30, defaultFireRate: 0.095, category: 'rifle',   isPistol: false },
+      };
+      const ammoByPack = { m4a1_mw: 30, m4a1: 30, akm: 30, ump: 25, shotgun: 8, awm: 5, usp: 12, video: 30 };
+      let activePack = null;
+      let loadGeneration = 0;
+
+      function syncPackButtons(packKey) {
+        for (const btn of $('packRow').querySelectorAll('button[data-pack]')) {
+          btn.classList.toggle('active', btn.dataset.pack === packKey);
+        }
+      }
+
+      async function loadFlipbookPack(packKey) {
+        const cfg = PACK_CONFIG[packKey] || PACK_CONFIG.m4a1;
+        syncPackButtons(packKey);
+        const gen = ++loadGeneration;
+        $('agDot').classList.remove('ready');
+        $('agMeta').textContent = `Loading ${cfg.label}…`;
+
+        const cacheBust = Date.now();
+        const res = await fetch(`${cfg.manifest}?v=${cacheBust}`);
+        if (!res.ok) throw new Error(`Failed loading ${cfg.manifest}`);
+        const fb = await res.json();
+        if (gen !== loadGeneration) return;
+
+        let texW = fb.pageWidth, texH = fb.pageHeight, downscaled = false;
+        async function allocTex(w, h) {
+          device.pushErrorScope('out-of-memory');
+          device.pushErrorScope('validation');
+          const t = device.createTexture({
+            label: `flipbook-${packKey}`,
+            size: [w, h, fb.pageCount],
+            format: 'rgba8unorm',
+            usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+          });
+          const ve = await device.popErrorScope();
+          const oe = await device.popErrorScope();
+          if (ve || oe) { t.destroy(); return null; }
+          return t;
+        }
+        let tex = await allocTex(texW, texH);
+        if (!tex) {
+          texW = Math.floor(fb.pageWidth / 2);
+          texH = Math.floor(fb.pageHeight / 2);
+          downscaled = true;
+          tex = await allocTex(texW, texH);
+        }
+        if (!tex || gen !== loadGeneration) { tex?.destroy(); return; }
+
+        const vmBG = device.createBindGroup({
+          layout: vmPipeline.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: vmUBuf } },
+            { binding: 1, resource: sampler },
+            { binding: 2, resource: tex.createView({ dimension: '2d-array' }) },
+          ],
+        });
+
+        const oldTex = activePack?.tex;
+        const magSize = fb.magSize || cfg.defaultMag;
+        if (ammoByPack[packKey] == null) ammoByPack[packKey] = magSize;
+        const pack = {
+          key: packKey,
+          label: fb.label || cfg.label,
+          category: fb.category || cfg.category || 'rifle',
+          flashStyle: fb.flashStyle || (cfg.isPistol ? 'pistol' : 'rifle'),
+          isPistol: cfg.isPistol,
+          magSize,
+          fireRate: fb.fireRate || cfg.defaultFireRate,
+          fb,
+          clipById: Object.fromEntries(fb.clips.map((c) => [c.id, c])),
+          tex, texW, texH, downscaled, vmBG,
+          clipAspect: fb.cellWidth / fb.cellHeight,
+          loadedPages: new Uint8Array(fb.pageCount),
+          loadedCount: 0,
+        };
+        activePack = pack;
+        if (oldTex) oldTex.destroy();
+
+        // Reset AnimGraph cleanly into EQUIP for the new weapon pack
+        animGraph.onPackLoaded(pack);
+
+        // Stream pages concurrently
+        const indices = Array.from({ length: fb.pageCount }, (_, i) => i);
+        let cursor = 0;
+        const workers = Array.from({ length: Math.min(6, fb.pageCount) }, async () => {
+          while (cursor < indices.length && gen === loadGeneration) {
+            const p = indices[cursor++];
+            const url = fb.pattern.replace('{index}', String(p).padStart(fb.pad, '0'));
+            const r = await fetch(`${url}?v=${cacheBust}`);
+            if (!r.ok || gen !== loadGeneration) continue;
+            const blob = await r.blob();
+            const bmp = downscaled
+              ? await createImageBitmap(blob, { resizeWidth: texW, resizeHeight: texH, resizeQuality: 'high' })
+              : await createImageBitmap(blob);
+            if (gen !== loadGeneration) { bmp.close(); return; }
+            device.queue.copyExternalImageToTexture({ source: bmp }, { texture: tex, origin: [0, 0, p] }, [texW, texH]);
+            bmp.close();
+            pack.loadedPages[p] = 1;
+            pack.loadedCount++;
+            if (pack.loadedCount === fb.pageCount) {
+              $('agDot').classList.add('ready');
+              $('agMeta').textContent = `${pack.label} · ${fb.frameCount}f`;
+            } else {
+              $('agMeta').textContent = `Atlases ${pack.loadedCount}/${fb.pageCount}…`;
+            }
+          }
+        });
+        await Promise.all(workers);
+      }
+
+      let toastTimer = null;
+      function showToast(msg) {
+        const el = $('eventToast');
+        el.textContent = msg;
+        el.classList.add('show');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove('show'), 750);
+      }
+
+      // -----------------------------------------------------------------------
+      // Flipbook AnimGraph (IDLE, ADS, WALK, SPRINT, TAC_SPRINT, FIRE, RELOAD, INSPECT_MAG, EQUIP, HOLSTER)
+      // Hard-cut discrete frames ONLY — ZERO cross-fade!
+      // -----------------------------------------------------------------------
+      const animGraph = {
+        state: 'EQUIP',
+        clip: null,
+        frameFloat: 0,
+        dir: 1,
+        ammo: 30,
+        magSize: 30,
+        cadenceHz: 15,
+        adsWeight: 0,
+        fireHoldTimer: 0,
+        tacSprintToggle: false,
+        firedEvents: new Set(),
+        manualState: null,
+
+        onPackLoaded(pack) {
+          this.manualState = null;
+          this.magSize = pack.magSize;
+          this.ammo = Math.min(pack.magSize, ammoByPack[pack.key] ?? pack.magSize);
+          const eqId = pack.clipById.equip ? 'equip' : 'first_raise';
+          this.enter('EQUIP', eqId);
+        },
+
+        enter(nextState, clipId) {
+          if (!activePack) return;
+          const c = activePack.clipById[clipId];
+          if (!c) return;
+          this.state = nextState;
+          this.clip = c;
+          this.dir = c.reverse ? -1 : 1;
+          this.frameFloat = c.start < 0 ? -1 : (c.reverse ? c.end : c.start);
+          this.firedEvents.clear();
+          this.syncUI();
+        },
+
+        isActionLocked() {
+          return this.state === 'EQUIP' || this.state === 'HOLSTER' || this.state === 'HOLSTERED' || this.state === 'RELOAD' || this.state === 'INSPECT_MAG';
+        },
+
+        isAdsState() {
+          return this.state === 'ADS' || this.state === 'ADS_IN' || this.state === 'FIRE_ADS';
+        },
+
+        triggerReload() {
+          if (!activePack) return;
+          if (this.state === 'EQUIP' || this.state === 'HOLSTER' || this.state === 'HOLSTERED' || this.state === 'RELOAD') return;
+          this.manualState = null;
+          const cids = activePack.clipById;
+          const cid = cids.reload ? 'reload' : (this.ammo === 0 ? 'reload_empty' : 'reload_tactical');
+          this.enter('RELOAD', cid);
+        },
+
+        triggerInspectMag() {
+          if (!activePack) return;
+          if (this.state === 'EQUIP' || this.state === 'HOLSTER' || this.state === 'HOLSTERED' || this.state === 'RELOAD') return;
+          const cids = activePack.clipById;
+          const cid = cids.inspect_mag ? 'inspect_mag' : (cids.mag_check ? 'mag_check' : null);
+          if (!cid) { showToast('No Inspect Mag clip'); return; }
+          this.manualState = null;
+          this.enter('INSPECT_MAG', cid);
+        },
+
+        triggerHolsterToggle() {
+          if (!activePack) return;
+          this.manualState = null;
+          if (this.state === 'HOLSTERED') {
+            this.enter('EQUIP', activePack.clipById.equip ? 'equip' : 'first_raise');
+          } else if (this.state !== 'HOLSTER') {
+            this.enter('HOLSTER', 'holster');
+          }
+        },
+
+        onFire() {
+          if (!activePack) return false;
+          if (this.state === 'EQUIP' || this.state === 'HOLSTER' || this.state === 'HOLSTERED') return false;
+          if (this.state === 'INSPECT_MAG') {
+            this.enter('IDLE', 'idle');
+          }
+          if (this.state === 'RELOAD') {
+            if (this.ammo > 0) {
+              this.enter('IDLE', 'idle');
+              showToast('Reload Cancel');
+            } else {
+              return false;
+            }
+          }
+          const inAds = this.isAdsState();
+          this.fireHoldTimer = 0.22;
+          if (inAds && activePack.clipById.fire_ads) {
+            this.enter('FIRE_ADS', 'fire_ads');
+          } else if (activePack.clipById.fire) {
+            this.enter('FIRE', 'fire');
+          } else {
+            this.enter('IDLE', 'idle');
+          }
+          return true;
+        },
+
+        updateLocomotion(isMoving, isSprinting, isTacSprint, wantsAds) {
+          if (!activePack || this.state === 'FIRE' || this.state === 'FIRE_ADS') return;
+          if (this.state === 'INSPECT_MAG') {
+            if (wantsAds) this.enter('ADS_IN', 'ads_in');
+            return;
+          }
+          if (this.isActionLocked() || this.manualState) return;
+          const c = activePack.clipById;
+
+          // ADS transition & hold (takes priority when RMB held)
+          if (wantsAds && c.ads_in && c.ads_hold) {
+            if (this.state !== 'ADS' && this.state !== 'ADS_IN') {
+              this.enter('ADS_IN', 'ads_in');
+            }
+            return;
+          } else if ((this.state === 'ADS' || this.state === 'ADS_IN') && c.ads_out) {
+            this.enter('ADS_OUT', 'ads_out');
+            return;
+          }
+          if (this.state === 'ADS_OUT') return;
+
+          // Locomotion: TAC_SPRINT (Shift->Shift) > SPRINT (Shift) > WALK (WASD) > IDLE
+          // Hold IDLE briefly right after firing so sustained/tap fire while strafing never pops into WALK mid-burst.
+          const walkClipId = c.walk ? 'walk' : (c.run ? 'run' : null);
+          if (isTacSprint && c.tac_sprint) {
+            if (this.state !== 'TAC_SPRINT') this.enter('TAC_SPRINT', 'tac_sprint');
+          } else if (isSprinting && c.sprint) {
+            if (this.state !== 'SPRINT') this.enter('SPRINT', 'sprint');
+          } else if (isMoving && walkClipId && this.fireHoldTimer <= 0) {
+            if (this.state !== 'WALK') this.enter('WALK', walkClipId);
+          } else {
+            if (this.state !== 'IDLE') this.enter('IDLE', 'idle');
+          }
+        },
+
+        currentDisplayFrame() {
+          if (!activePack || !this.clip || this.clip.start < 0) return -1;
+          const baseFps = activePack.fb.fps || 15;
+          const step = Math.max(1, baseFps / this.cadenceHz);
+          const local = this.frameFloat - this.clip.start;
+          const qLocal = Math.floor(local / step) * step;
+          return Math.max(this.clip.start, Math.min(this.clip.end, Math.round(this.clip.start + qLocal)));
+        },
+
+        step(dt) {
+          if (!activePack || !this.clip) return;
+          if (this.fireHoldTimer > 0) this.fireHoldTimer = Math.max(0, this.fireHoldTimer - dt);
+          const c = this.clip;
+          const isSniper = activePack.category === 'sniper';
+          const adsTarget = this.isAdsState() ? 1.0 : 0.0;
+          if (isSniper) {
+            // Signature 2-stage Sniper ADS curve: weighty 0.28s shoulder raise, crisp 0.16s drop-out!
+            const prevAds = this.adsWeight;
+            const rate = adsTarget > this.adsWeight ? (1.0 / 0.28) : (1.0 / 0.16);
+            this.adsWeight = adsTarget > this.adsWeight
+              ? Math.min(1.0, this.adsWeight + dt * rate)
+              : Math.max(0.0, this.adsWeight - dt * rate);
+            if (prevAds < 0.76 && this.adsWeight >= 0.76) {
+              scopeSettle.impulse(1.35);
+              playScopeClickSfx();
+            }
+          } else {
+            this.adsWeight += (adsTarget - this.adsWeight) * Math.min(1, dt * 15.0);
+          }
+
+          if (c.start < 0 || c.loop === 'hold') {
+            $('agProgress').style.width = c.start < 0 ? '0%' : '100%';
+            return;
+          }
+
+          const curIdx = Math.max(0, Math.min(activePack.fb.frameCount - 1, Math.floor(this.frameFloat)));
+          const page = Math.floor(curIdx / activePack.fb.framesPerPage);
+          if (!activePack.loadedPages[page]) return;
+
+          // Play clips at native pack FPS (weighty 20fps sniper ADS raise vs snappy 30fps rifles/SMG/pistol)
+          const isSnappy = this.state === 'ADS_IN' || this.state === 'ADS_OUT' || this.state === 'FIRE' || this.state === 'FIRE_ADS';
+          const rate = (isSniper && this.state === 'ADS_IN') ? 21.0
+            : (isSnappy ? 30.0 : (this.state === 'INSPECT_MAG' ? 11.0 : (activePack.fb.fps || 15)));
+          const prevF = this.frameFloat;
+          const nextF = prevF + dt * rate * this.dir;
+
+          if (c.events && this.dir > 0) {
+            for (const ev of c.events) {
+              if (!this.firedEvents.has(ev.frame) && prevF <= ev.frame && nextF >= ev.frame) {
+                this.firedEvents.add(ev.frame);
+                if (ev.type === 'ammo_refill') {
+                  this.ammo = this.magSize;
+                  ammoByPack[activePack.key] = this.ammo;
+                  this.syncUI();
+                  playClickSfx(1900);
+                  rumblePad(45, 0.35, 0.55);
+                  showToast(`${ev.label} · ${this.magSize}/${this.magSize}`);
+                } else if (ev.label === 'Mag Check') {
+                  playClickSfx(1350);
+                  rumblePad(25, 0.15, 0.3);
+                  showToast(`Mag Check · ${this.ammo}/${this.magSize}`);
+                } else {
+                  playClickSfx(1200);
+                  rumblePad(25, 0.2, 0.35);
+                  showToast(ev.label);
+                }
+              }
+            }
+          }
+
+          const span = Math.max(1, c.end - c.start);
+          if (c.loop === 'loop') {
+            this.frameFloat = c.start + (((nextF - c.start) % (span + 1)) + (span + 1)) % (span + 1);
+          } else if (c.loop === 'pingpong') {
+            if (nextF >= c.end) { this.frameFloat = c.end; this.dir = -1; }
+            else if (nextF <= c.start) { this.frameFloat = c.start; this.dir = 1; }
+            else this.frameFloat = nextF;
+          } else {
+            if ((this.dir > 0 && nextF >= c.end) || (this.dir < 0 && nextF <= c.start)) {
+              this.onClipComplete();
+              return;
+            }
+            this.frameFloat = nextF;
+          }
+
+          const ratio = Math.max(0, Math.min(1, (this.frameFloat - c.start) / span));
+          $('agProgress').style.width = `${(this.dir > 0 ? ratio : 1 - ratio) * 100}%`;
+        },
+
+        onClipComplete() {
+          if (this.state === 'ADS_IN') {
+            this.enter('ADS', 'ads_hold');
+          } else if (this.state === 'FIRE_ADS') {
+            const wantAds = adsHeld || padState.ads;
+            this.enter(wantAds ? 'ADS' : 'IDLE', wantAds ? 'ads_hold' : 'idle');
+          } else if (this.state === 'HOLSTER') {
+            this.enter('HOLSTERED', 'holstered');
+          } else {
+            this.enter('IDLE', 'idle');
+          }
+        },
+
+        syncUI() {
+          const disp = (this.state === 'ADS_IN' || this.state === 'ADS_OUT' || this.state === 'FIRE_ADS')
+            ? 'ADS'
+            : (this.state === 'HOLSTER' ? 'HOLSTERED' : this.state);
+          $('agStateName').textContent = `${this.state}${this.clip ? ' · ' + this.clip.id : ''}`;
+          for (const pill of $('agNodes').querySelectorAll('.ag-pill')) {
+            pill.classList.toggle('active', pill.dataset.state === disp);
+          }
+          const ammoEl = $('ammoCur');
+          ammoEl.textContent = String(this.ammo);
+          $('ammoMax').textContent = `/ ${this.magSize}`;
+          ammoEl.classList.toggle('empty', this.ammo === 0);
+          ammoEl.classList.toggle('low', this.ammo > 0 && this.ammo <= Math.ceil(this.magSize * 0.25));
+        },
+      };
+
+      // Clickable state pills (for quick previewing any pose when mouse is unlocked)
+      $('agNodes').addEventListener('click', (e) => {
+        const pill = e.target.closest('.ag-pill');
+        if (!pill || !activePack) return;
+        const s = pill.dataset.state;
+        const c = activePack.clipById;
+        const walkClipId = c.walk ? 'walk' : (c.run ? 'run' : null);
+        animGraph.manualState = (s === 'IDLE' || s === 'FIRE' || s === 'RELOAD' || s === 'INSPECT_MAG' || s === 'HOLSTERED') ? null : s;
+        if (s === 'IDLE') animGraph.enter('IDLE', 'idle');
+        else if (s === 'ADS' && c.ads_in) animGraph.enter('ADS_IN', 'ads_in');
+        else if (s === 'WALK' && walkClipId) animGraph.enter('WALK', walkClipId);
+        else if (s === 'SPRINT' && c.sprint) animGraph.enter('SPRINT', 'sprint');
+        else if (s === 'TAC_SPRINT' && c.tac_sprint) animGraph.enter('TAC_SPRINT', 'tac_sprint');
+        else if (s === 'FIRE') animGraph.onFire();
+        else if (s === 'RELOAD') animGraph.triggerReload();
+        else if (s === 'INSPECT_MAG') animGraph.triggerInspectMag();
+        else if (s === 'HOLSTERED') animGraph.triggerHolsterToggle();
+      });
+
+      $('packRow').addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-pack]');
+        if (!b) return;
+        loadFlipbookPack(b.dataset.pack);
+      });
+
+      // -----------------------------------------------------------------------
+      // FPS Controller + Lean (Q/E) + Camera Juice Springs
+      // -----------------------------------------------------------------------
+      const player = { pos: [0, 0, 2.5], vel: [0, 0, 0], yaw: 0, pitch: 0, grounded: true, crouching: false, eyeHeight: 1.66, walkPhase: 0, exertion: 0 };
+      const juice = { breathing: 1.0, sway: 1.0, kick: 1.0 };
+
+      const kickPitch = new Spring(260, 18);
+      const kickYaw   = new Spring(220, 16);
+      const kickRoll  = new Spring(190, 13);
+      const kickFov   = new Spring(280, 20);
+      const kickZ     = new Spring(240, 18);
+      const swayRoll  = new Spring(95, 13);
+      const swayPitch = new Spring(110, 14);
+      const landDip   = new Spring(180, 16);
+      const leanSpring = new Spring(150, 17); // Q/E Lean (-1 = left, +1 = right)
+      const crouchSpring = new Spring(175, 22); // B / C / Ctrl Crouch (0 = stand, 1 = crouch)
+      const scopeSettle = new Spring(260, 16); // Sniper scope snap-in micro-settle!
+
+      let trauma = 0, muzzleFlash = 0, fireCooldown = 0, triggerHeld = false, adsHeld = false, hitmarkerTimer = 0;
+      let sprintStage = 0; // 0 = Walk, 1 = Sprint (Shift), 2 = Tac-Sprint (Shift -> Shift)
+
+      const targets = [
+        { x: -3.6, y: 1.05, z: -22.5, spring: new Spring(120, 7.5), flash: 0 },
+        { x:  0.0, y: 1.05, z: -22.5, spring: new Spring(120, 7.5), flash: 0 },
+        { x:  3.6, y: 1.05, z: -22.5, spring: new Spring(120, 7.5), flash: 0 },
+      ];
+
+      // -----------------------------------------------------------------------
+      // Combat VFX Pools (2D Muzzle Flashes, Brass Casings, Barrel Smoke + 3D Tracers, Sparks, Dust)
+      // -----------------------------------------------------------------------
+      const flashSprites = [];
+      const brassSprites = [];
+      const smokeSprites = [];
+      const worldTracers = [];
+      const worldSparks  = [];
+      const worldDust    = [];
+      let lastVmXform = { ax: 1, ay: 1, roll: 0, sx: 0, sy: 0, isAds: 0, aspect: 16 / 9 };
+
+      // Exact inverse of FLIPBOOK_VM_WGSL so sockets stay pixel-glued to barrel & ejection port!
+      function vmUvToScreenUv(u, v) {
+        const { ax, ay, roll, sx, sy, isAds } = lastVmXform;
+        let ux = u + sx, uy = v + sy;
+        const mag = Math.abs(roll) + Math.abs(sx) * 2.2 + Math.abs(sy) * 2.2;
+        if (mag > 0.0005) {
+          const px = 0.5, py = 0.72 * (1 - isAds) + 0.50 * isAds;
+          const asp = 16.0 / 9.0;
+          const overscan = 1.0 / (1.0 + Math.abs(roll) * 0.55 + Math.abs(sx) * 2.1 + Math.abs(sy) * 2.1);
+          let dx = (ux - px) * asp, dy = (uy - py);
+          const c = Math.cos(roll), s = Math.sin(roll);
+          const rx = (dx * c - dy * s) / overscan;
+          const ry = (dx * s + dy * c) / overscan;
+          ux = rx / asp + px;
+          uy = ry + py;
+        }
+        return [0.5 + (ux - 0.5) / ax, 0.5 + (uy - 0.5) / ay];
+      }
+
+      function getWeaponSockets(inAds) {
+        const sock = activePack?.fb?.sockets;
+        const isPistol = Boolean(activePack?.isPistol);
+        if (sock) {
+          const s = inAds ? sock.ads : sock.hip;
+          const m = s?.muzzleUV ? [s.muzzleUV[0], s.muzzleUV[1]] : (inAds ? [0.50, 0.54] : [0.56, 0.52]);
+          let e = s?.ejectUV ? [s.ejectUV[0], s.ejectUV[1]] : (inAds ? [0.58, 0.64] : [0.74, 0.72]);
+          // Keep ejected shell origin visibly on-screen even when close eye-relief projects port below viewport
+          if (e[0] > 0.88 || e[1] > 0.88) e = inAds ? [0.62, 0.72] : [0.78, 0.78];
+          return { muzzle: m, eject: e };
+        }
+        return {
+          muzzle: inAds ? [0.50, 0.52] : (isPistol ? [0.57, 0.55] : [0.56, 0.51]),
+          eject:  inAds ? [0.58, 0.64] : [0.76, 0.74],
+        };
+      }
+
+      function spawnShotVfx(camOrigin, camForward, camRight, camUp, hitInfos, isScoped = false) {
+        const cat = activePack?.category || 'rifle';
+        const isPistol = cat === 'pistol';
+        const isShotgun = cat === 'shotgun';
+        const isSniper = cat === 'sniper';
+        const smallFlash = activePack?.flashStyle === 'pistol' || isPistol || cat === 'smg';
+        const inAds = animGraph.adsWeight > 0.5;
+        const { muzzle, eject } = getWeaponSockets(inAds);
+        const [mu, mv] = vmUvToScreenUv(muzzle[0], muzzle[1]);
+        const [eu, ev] = vmUvToScreenUv(eject[0], eject[1]);
+
+        if (!isScoped) {
+          // 1. Crisp 1-2 frame Blender 3D Muzzle Flash sprite anchored dead-on the auto-probed muzzle tip
+          const flashTile = (smallFlash ? 4 : 0) + Math.floor(Math.random() * 4);
+          const baseScale = isShotgun ? (inAds ? 0.30 : 0.38)
+            : (isSniper ? (inAds ? 0.24 : 0.30)
+            : (smallFlash ? (inAds ? 0.14 : 0.17) : (inAds ? 0.18 : 0.24)));
+          flashSprites.push({
+            u: mu, v: mv,
+            size: baseScale * (0.88 + Math.random() * 0.26),
+            rot: Math.random() * Math.PI * 2,
+            tile: flashTile,
+            life: 0, maxLife: isShotgun ? 0.068 : 0.052,
+          });
+          if (isShotgun) {
+            // Double-stacked blinding 12-gauge muzzle blast fireball!
+            flashSprites.push({
+              u: mu, v: mv,
+              size: baseScale * 0.68,
+              rot: Math.random() * Math.PI * 2,
+              tile: (flashTile + 1) % 4,
+              life: 0, maxLife: 0.048,
+            });
+          }
+
+          // 2. Rising Barrel Smoke Wisp(s) at muzzleUV
+          const smokeCount = isShotgun ? 3 : 1;
+          for (let si = 0; si < smokeCount; si++) {
+            smokeSprites.push({
+              u: mu + (Math.random() - 0.5) * (isShotgun ? 0.032 : 0.010),
+              v: mv - 0.008 + (Math.random() - 0.5) * (isShotgun ? 0.02 : 0),
+              vu: (Math.random() - 0.5) * (isShotgun ? 0.12 : 0.05),
+              vv: -(0.08 + Math.random() * (isShotgun ? 0.11 : 0.06)),
+              size: isPistol ? 0.075 : (isShotgun ? 0.16 + si * 0.03 : 0.105),
+              grow: isPistol ? 0.24 : (isShotgun ? 0.52 : 0.32),
+              rot: Math.random() * Math.PI * 2,
+              vrot: (Math.random() - 0.5) * 1.6,
+              tile: 8 + Math.floor(Math.random() * 4),
+              life: 0, maxLife: (isShotgun ? 0.72 : 0.58) + Math.random() * 0.25,
+            });
+          }
+
+          // 3. Large, readable 3D-shaded Spinning Shell Casing launching out of ejectUV!
+          const shellSize = isPistol || cat === 'smg' ? 0.115
+            : (isSniper ? 0.165 : (isShotgun ? 0.162 : 0.145));
+          brassSprites.push({
+            u: eu, v: ev,
+            vu: 0.38 + Math.random() * 0.28,
+            vv: -(0.54 + Math.random() * 0.26),
+            size: shellSize,
+            rot: Math.random() * Math.PI * 2,
+            vrot: (12 + Math.random() * 14) * (Math.random() < 0.5 ? 1 : -1),
+            tile: (smallFlash ? 14 : 12) + Math.floor(Math.random() * 2),
+            tint: isShotgun ? [1.0, 0.30, 0.22] : [1.0, 0.96, 0.84],
+            life: 0, maxLife: 0.68,
+          });
+          playBrassClinkSfx();
+        }
+
+        // 4. 3D World-Space Bullet Tracer(s) + Steel Sparks / Dirt Dust!
+        const startPos = [
+          camOrigin[0] + camForward[0] * 0.72 + camRight[0] * (inAds ? 0.0 : 0.11) - camUp[0] * (inAds ? 0.04 : 0.09),
+          camOrigin[1] + camForward[1] * 0.72 + camRight[1] * (inAds ? 0.0 : 0.11) - camUp[1] * (inAds ? 0.04 : 0.09),
+          camOrigin[2] + camForward[2] * 0.72 + camRight[2] * (inAds ? 0.0 : 0.11) - camUp[2] * (inAds ? 0.04 : 0.09),
+        ];
+        for (const hitInfo of hitInfos) {
+          const endPos = hitInfo.point;
+          worldTracers.push({ start: startPos, end: endPos, life: 0, maxLife: isSniper ? 0.11 : 0.068 });
+
+          if (hitInfo.type === 'steel') {
+            const sparkCount = isShotgun ? 5 : 12;
+            for (let i = 0; i < sparkCount; i++) {
+              worldSparks.push({
+                pos: [endPos[0], endPos[1], endPos[2] + 0.06],
+                vel: [(Math.random() - 0.5) * 6.5, 1.2 + Math.random() * 4.5, 2.0 + Math.random() * 5.0],
+                life: 0, maxLife: 0.18 + Math.random() * 0.18,
+              });
+            }
+          } else if (hitInfo.type === 'dirt') {
+            const dustCount = isShotgun ? 3 : 6;
+            for (let i = 0; i < dustCount; i++) {
+              worldDust.push({
+                pos: [endPos[0] + (Math.random() - 0.5) * 0.12, endPos[1] + 0.08, endPos[2] + (Math.random() - 0.5) * 0.12],
+                vel: [(Math.random() - 0.5) * 1.4, 0.9 + Math.random() * 1.6, (Math.random() - 0.5) * 1.4],
+                size: 0.16 + Math.random() * 0.16,
+                life: 0, maxLife: 0.42 + Math.random() * 0.25,
+              });
+            }
+          }
+        }
+      }
+
+      function raycastScene(origin, dir) {
+        let bestT = 80.0, hitTarget = null, hitType = 'sky';
+        // 1. Reactive steel targets
+        for (const t of targets) {
+          if (Math.abs(dir[2]) < 1e-5) continue;
+          const dist = (t.z - origin[2]) / dir[2];
+          if (dist <= 0.5 || dist >= bestT) continue;
+          const hx = origin[0] + dir[0] * dist, hy = origin[1] + dir[1] * dist;
+          const inTorso = Math.abs(hx - t.x) <= 0.27 && hy >= (t.y + 0.04) && hy <= (t.y + 0.69);
+          const inHead  = Math.abs(hx - t.x) <= 0.11 && hy >= (t.y + 0.66) && hy <= (t.y + 0.88);
+          if (inTorso || inHead) { bestT = dist; hitTarget = t; hitType = 'steel'; }
+        }
+        // 2. Wood lean barricades
+        for (const [bx, bz] of [[-2.4, -2.6], [2.8, -4.4]]) {
+          if (Math.abs(dir[2]) < 1e-5) continue;
+          const dist = (bz - origin[2]) / dir[2];
+          if (dist <= 0.5 || dist >= bestT) continue;
+          const hx = origin[0] + dir[0] * dist, hy = origin[1] + dir[1] * dist;
+          if (Math.abs(hx - bx) <= 0.68 && hy >= 0 && hy <= 2.1) { bestT = dist; hitTarget = null; hitType = 'dirt'; }
+        }
+        // 3. Dirt floor (y = 0)
+        if (dir[1] < -1e-4) {
+          const dist = (0.0 - origin[1]) / dir[1];
+          if (dist > 0.5 && dist < bestT) { bestT = dist; hitTarget = null; hitType = 'dirt'; }
+        }
+        // 4. Rear berm & side HESCO walls
+        if (dir[2] < -1e-4) {
+          const dist = (-23.2 - origin[2]) / dir[2];
+          if (dist > 0.5 && dist < bestT) {
+            const hy = origin[1] + dir[1] * dist;
+            if (hy >= 0 && hy <= 5.4) { bestT = dist; hitTarget = null; hitType = 'dirt'; }
+          }
+        }
+        if (Math.abs(dir[0]) > 1e-4) {
+          const wallX = dir[0] > 0 ? 10.0 : -10.0;
+          const dist = (wallX - origin[0]) / dir[0];
+          if (dist > 0.5 && dist < bestT) {
+            const hy = origin[1] + dir[1] * dist;
+            if (hy >= 0 && hy <= 2.8) { bestT = dist; hitTarget = null; hitType = 'dirt'; }
+          }
+        }
+        return {
+          target: hitTarget,
+          type: hitType,
+          point: [origin[0] + dir[0] * bestT, origin[1] + dir[1] * bestT, origin[2] + dir[2] * bestT],
+        };
+      }
+
+      let camRightCache = [1, 0, 0], camUpCache = [0, 1, 0];
+
+      function fireShot(camOrigin, camForward) {
+        if (animGraph.ammo <= 0) {
+          playClickSfx(2100);
+          fireCooldown = 0.22;
+          showToast('Empty — Press R');
+          return;
+        }
+        if (!animGraph.onFire()) return;
+
+        animGraph.ammo = Math.max(0, animGraph.ammo - 1);
+        if (activePack) ammoByPack[activePack.key] = animGraph.ammo;
+        animGraph.syncUI();
+        fireCooldown = activePack ? activePack.fireRate : 0.092;
+        muzzleFlash = 1.0;
+
+        const cat = activePack?.category || 'rifle';
+        const pKey = activePack?.key || 'm4a1';
+        const isShotgun = cat === 'shotgun';
+        const isSniper = cat === 'sniper';
+        const isPistol = cat === 'pistol';
+        const kickScale = isShotgun ? 2.55 : (isSniper ? 2.05 : (pKey === 'akm' ? 1.25 : (cat === 'smg' ? 0.78 : (isPistol ? 0.85 : 1.0))));
+        const crouchMul = player.crouching ? 0.80 : 1.0;
+        const adsMul = 1.0 - animGraph.adsWeight * 0.35;
+        const k = juice.kick * adsMul * kickScale * crouchMul;
+        const sign = Math.random() < 0.5 ? -1 : 1;
+        kickPitch.impulse((isShotgun ? 0.48 : 0.36 + Math.random() * 0.14) * k);
+        kickYaw.impulse((Math.random() - 0.5) * 0.24 * k);
+        kickRoll.impulse((0.28 + Math.random() * 0.14) * sign * k);
+        kickFov.impulse((isShotgun ? 0.92 : 0.65) * k);
+        kickZ.impulse((isShotgun ? 0.68 : 0.42) * k);
+        trauma = Math.min(1.0, trauma + (isShotgun ? 0.88 : 0.52) * Math.min(1.6, k));
+        player.pitch = Math.min(1.3, player.pitch + (isShotgun ? 0.014 : 0.008) * k);
+        playShotSfx(pKey, cat);
+        if (isShotgun) playPumpSfx();
+        if (isSniper) playBoltSfx();
+        rumblePad(isShotgun ? 125 : (isSniper ? 100 : (isPistol ? 40 : 52)), isShotgun ? 1.0 : Math.min(1.0, 0.62 * kickScale), isShotgun ? 0.88 : 0.5);
+
+        const hitInfos = [];
+        if (isShotgun) {
+          const spread = animGraph.adsWeight > 0.5 ? 0.036 : 0.062;
+          for (let p = 0; p < 10; p++) {
+            const ang = (p / 10) * Math.PI * 2 + Math.random() * 0.35;
+            const rad = (p === 0 ? 0.10 : (0.30 + Math.random() * 0.70)) * spread;
+            const sx = Math.cos(ang) * rad, sy = Math.sin(ang) * rad;
+            const dx = camForward[0] + camRightCache[0] * sx + camUpCache[0] * sy;
+            const dy = camForward[1] + camRightCache[1] * sx + camUpCache[1] * sy;
+            const dz = camForward[2] + camRightCache[2] * sx + camUpCache[2] * sy;
+            const inv = 1 / Math.hypot(dx, dy, dz);
+            hitInfos.push(raycastScene(camOrigin, [dx * inv, dy * inv, dz * inv]));
+          }
+        } else {
+          hitInfos.push(raycastScene(camOrigin, camForward));
+        }
+
+        const isScoped = isSniper && animGraph.adsWeight > 0.76;
+        spawnShotVfx(camOrigin, camForward, camRightCache, camUpCache, hitInfos, isScoped);
+
+        let anySteel = false, anyDirt = false;
+        const hitCounts = new Map();
+        for (const hi of hitInfos) {
+          if (hi.target) {
+            anySteel = true;
+            hitCounts.set(hi.target, (hitCounts.get(hi.target) || 0) + 1);
+          } else if (hi.type === 'dirt') {
+            anyDirt = true;
+          }
+        }
+        if (anySteel) {
+          for (const [t, cnt] of hitCounts.entries()) {
+            const imp = isSniper ? -12.5 : (isShotgun ? -(6.5 + cnt * 2.2) : -6.8);
+            t.spring.impulse(imp);
+            t.flash = 1.0;
+          }
+          hitmarkerTimer = isShotgun ? 0.18 : 0.14;
+          playSteelPing();
+        } else if (anyDirt) {
+          playDirtThudSfx();
+        }
+      }
+
+      // Input (Keyboard/Mouse + W3C Gamepad API)
+      const keys = new Set();
+      let pointerLocked = false, draggingFallback = false;
+
+      const padState = {
+        connected: false,
+        activeIndex: -1,
+        usingPad: false,
+        prevBtns: new Uint8Array(20),
+        ads: false,
+        fire: false,
+        moveF: 0,
+        moveR: 0,
+        lean: 0,
+      };
+
+      function getActiveGamepad() {
+        const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+        if (padState.activeIndex >= 0 && pads[padState.activeIndex]?.connected) return pads[padState.activeIndex];
+        for (let i = 0; i < pads.length; i++) {
+          if (pads[i]?.connected) { padState.activeIndex = i; return pads[i]; }
+        }
+        return null;
+      }
+
+      function rumblePad(durationMs, strong = 0.5, weak = 0.35) {
+        if (!padState.usingPad) return;
+        const gp = getActiveGamepad();
+        const act = gp?.vibrationActuator;
+        if (!act || typeof act.playEffect !== 'function') return;
+        try {
+          act.playEffect('dual-rumble', { startDelay: 0, duration: durationMs, strongMagnitude: strong, weakMagnitude: weak }).catch?.(() => {});
+        } catch {}
+      }
+
+      function updateControlsLegend(isPad) {
+        const el = $('controlsHint');
+        if (!el) return;
+        el.innerHTML = isPad
+          ? '<span><b>LS</b> Walk</span><span><b>L3</b> Sprint → Tac</span><span><b>B/○</b> Crouch</span><span><b>LB/RB</b> Lean</span><span><b>LT</b> ADS</span><span><b>RT</b> Fire</span><span><b>X/□</b> Reload</span><span><b>◀ D-Pad</b> Inspect Mag</span><span><b>Y/△</b> Weapon</span><span><b>A/✕</b> Jump</span><span><b>R3</b> Holster</span>'
+          : '<span><b>WASD</b> Walk</span><span><b>Shift</b> Sprint → Tac</span><span><b>C / Ctrl</b> Crouch</span><span><b>Q / E</b> Lean</span><span><b>RMB</b> ADS</span><span><b>LMB</b> Fire</span><span><b>R</b> Reload</span><span><b>I / F</b> Inspect Mag</span><span><b>1–6</b> Weapons</span><span><b>X</b> Holster</span>';
+      }
+
+      function setPadConnected(gp, connected) {
+        padState.connected = connected;
+        $('padBadge').style.display = connected ? 'inline' : 'none';
+        if (connected) {
+          padState.activeIndex = gp.index;
+          showToast(`Gamepad Connected`);
+        } else {
+          padState.activeIndex = -1;
+          padState.usingPad = false;
+          padState.ads = false; padState.fire = false; padState.moveF = 0; padState.moveR = 0; padState.lean = 0;
+          updateControlsLegend(false);
+          $('lockPrompt').classList.toggle('hidden', pointerLocked);
+        }
+      }
+      window.addEventListener('gamepadconnected', (e) => setPadConnected(e.gamepad, true));
+      window.addEventListener('gamepaddisconnected', (e) => {
+        if (e.gamepad.index === padState.activeIndex) setPadConnected(e.gamepad, false);
+      });
+
+      function radialStick(x, y, deadzone, power = 1.0) {
+        const mag = Math.hypot(x, y);
+        if (mag <= deadzone) return [0, 0];
+        const norm = Math.min(1, (mag - deadzone) / (1 - deadzone));
+        const curved = Math.pow(norm, power);
+        return [(x / mag) * curved, (y / mag) * curved];
+      }
+
+      function toggleCrouch() {
+        player.crouching = !player.crouching;
+        if (player.crouching) sprintStage = 0;
+        landDip.impulse((player.crouching ? -0.32 : 0.22) * juice.sway);
+        rumblePad(22, 0.18, 0.12);
+        showToast(player.crouching ? 'Crouch' : 'Stand');
+      }
+
+      function toggleSprintStage() {
+        animGraph.manualState = null;
+        if (player.crouching) player.crouching = false;
+        if (sprintStage === 0) {
+          sprintStage = animGraph.tacSprintToggle ? 2 : 1;
+          showToast(sprintStage === 2 ? 'Tactical Sprint' : 'Sprint');
+        } else if (sprintStage === 1) {
+          sprintStage = 2;
+          showToast('Tactical Sprint');
+        } else {
+          sprintStage = 0;
+          showToast('Walk');
+        }
+      }
+
+      function pollGamepad(dt) {
+        const gp = getActiveGamepad();
+        if (!gp) {
+          padState.ads = false; padState.fire = false; padState.moveF = 0; padState.moveR = 0; padState.lean = 0;
+          return;
+        }
+        if (!padState.connected) setPadConnected(gp, true);
+
+        const btnVal = (i) => gp.buttons[i] ? (gp.buttons[i].value || (gp.buttons[i].pressed ? 1 : 0)) : 0;
+        const btnDown = (i) => Boolean(gp.buttons[i]?.pressed || btnVal(i) > 0.45);
+        const justPressed = (i) => {
+          const cur = btnDown(i) ? 1 : 0;
+          const prev = padState.prevBtns[i] || 0;
+          padState.prevBtns[i] = cur;
+          return cur === 1 && prev === 0;
+        };
+
+        const [lsX, lsY] = radialStick(gp.axes[0] || 0, gp.axes[1] || 0, 0.14, 1.15);
+        const [rsX, rsY] = radialStick(gp.axes[2] || 0, gp.axes[3] || 0, 0.12, 1.85);
+        const lt = btnVal(6);
+        const rt = btnVal(7);
+
+        let anyPadActivity = Math.abs(lsX) > 0.01 || Math.abs(lsY) > 0.01 || Math.abs(rsX) > 0.01 || Math.abs(rsY) > 0.01 || lt > 0.2 || rt > 0.2;
+        for (let i = 0; i < Math.min(16, gp.buttons.length); i++) {
+          if (btnDown(i)) anyPadActivity = true;
+        }
+        if (anyPadActivity && !padState.usingPad) {
+          padState.usingPad = true;
+          updateControlsLegend(true);
+          $('lockPrompt').classList.add('hidden');
+        }
+
+        // Left stick movement + Right stick smooth look
+        padState.moveR = lsX;
+        padState.moveF = -lsY;
+        if (Math.abs(lsX) > 0.15 || Math.abs(lsY) > 0.15) animGraph.manualState = null;
+
+        const wantAds = lt > 0.25;
+        if (wantAds && !padState.ads) { sprintStage = 0; animGraph.manualState = null; }
+        padState.ads = wantAds;
+
+        const wantFire = rt > 0.35;
+        if (wantFire && !padState.fire) sprintStage = 0;
+        padState.fire = wantFire;
+
+        // Right stick look (precision scaling in ADS + feeds into VM sway springs!)
+        if (Math.abs(rsX) > 0.001 || Math.abs(rsY) > 0.001) {
+          const yawSpeed = (adsHeld || padState.ads) ? 1.45 : 2.85;
+          const pitchSpeed = (adsHeld || padState.ads) ? 1.10 : 2.10;
+          player.yaw -= rsX * yawSpeed * dt;
+          player.pitch = Math.max(-1.32, Math.min(1.32, player.pitch - rsY * pitchSpeed * dt));
+          const sw = juice.sway * ((adsHeld || padState.ads) ? 0.35 : 1.0);
+          swayRoll.impulse(-rsX * 0.55 * dt * sw);
+          swayPitch.impulse(rsY * 0.40 * dt * sw);
+        }
+
+        // LB (4) / RB (5): Lean Left / Right
+        padState.lean = (btnDown(5) ? 1 : 0) - (btnDown(4) ? 1 : 0);
+
+        // Edge-triggered buttons
+        if (justPressed(0) && player.grounded) { // A / Cross: Stand from crouch or Jump
+          if (player.crouching) {
+            player.crouching = false;
+            landDip.impulse(0.22 * juice.sway);
+          } else {
+            player.vel[1] = 4.9;
+            player.grounded = false;
+            landDip.impulse(0.25 * juice.sway);
+          }
+        }
+        if (justPressed(1)) { // B / Circle: Crouch toggle
+          toggleCrouch();
+        }
+        if (justPressed(11)) { // R3: Holster / Equip
+          sprintStage = 0;
+          animGraph.triggerHolsterToggle();
+        }
+        if (justPressed(2)) { // X / Square: Reload
+          sprintStage = 0;
+          animGraph.triggerReload();
+        }
+        if (justPressed(3)) { // Y / Triangle: Cycle 6-weapon Synapse loadout
+          sprintStage = 0;
+          if (animGraph.state === 'HOLSTERED') {
+            animGraph.triggerHolsterToggle();
+          } else {
+            const idx = Math.max(0, LOADOUT_ORDER.indexOf(activePack?.key));
+            const nextPack = LOADOUT_ORDER[(idx + 1) % LOADOUT_ORDER.length];
+            loadFlipbookPack(nextPack);
+            showToast(PACK_CONFIG[nextPack].label);
+          }
+        }
+        if (justPressed(10)) { // L3: Toggle Sprint -> Tac-Sprint -> Walk
+          toggleSprintStage();
+        }
+        if (justPressed(14)) { // D-Pad Left: Inspect Mag
+          sprintStage = 0;
+          animGraph.triggerInspectMag();
+        }
+        if (justPressed(12)) { // D-Pad Up: Previous weapon
+          const idx = Math.max(0, LOADOUT_ORDER.indexOf(activePack?.key));
+          const prevPack = LOADOUT_ORDER[(idx - 1 + LOADOUT_ORDER.length) % LOADOUT_ORDER.length];
+          loadFlipbookPack(prevPack);
+          showToast(PACK_CONFIG[prevPack].label);
+        }
+        if (justPressed(13)) { // D-Pad Down: Next weapon
+          const idx = Math.max(0, LOADOUT_ORDER.indexOf(activePack?.key));
+          const nextPack = LOADOUT_ORDER[(idx + 1) % LOADOUT_ORDER.length];
+          loadFlipbookPack(nextPack);
+          showToast(PACK_CONFIG[nextPack].label);
+        }
+        if (justPressed(15)) { // D-Pad Right: Cycle flipbook cadence
+          const hzList = [30, 24, 15, 12];
+          const nextHz = hzList[(hzList.indexOf(animGraph.cadenceHz) + 1) % hzList.length];
+          animGraph.cadenceHz = nextHz;
+          for (const btn of $('cadenceRow').querySelectorAll('button')) {
+            btn.classList.toggle('active', Number(btn.dataset.hz) === nextHz);
+          }
+          showToast(`Cadence ${nextHz}hz`);
+        }
+      }
+
+      canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+      canvas.addEventListener('mousedown', (e) => {
+        if (e.button === 2) { adsHeld = true; sprintStage = 0; animGraph.manualState = null; return; }
+        if (e.button !== 0) return;
+        if (!pointerLocked && document.pointerLockElement !== canvas) {
+          canvas.requestPointerLock?.();
+          draggingFallback = true;
+        }
+        sprintStage = 0;
+        triggerHeld = true;
+      });
+      window.addEventListener('mouseup', (e) => {
+        if (e.button === 2) { adsHeld = false; return; }
+        if (e.button === 0) { triggerHeld = false; draggingFallback = false; }
+      });
+      window.addEventListener('blur', () => { triggerHeld = false; adsHeld = false; draggingFallback = false; keys.clear(); sprintStage = 0; });
+
+      document.addEventListener('pointerlockchange', () => {
+        pointerLocked = document.pointerLockElement === canvas;
+        $('lockPrompt').classList.toggle('hidden', pointerLocked);
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (!pointerLocked && !draggingFallback) return;
+        const sens = adsHeld ? 0.00125 : 0.0021;
+        const dx = e.movementX || 0, dy = e.movementY || 0;
+        player.yaw -= dx * sens;
+        player.pitch = Math.max(-1.32, Math.min(1.32, player.pitch - dy * sens));
+        const sw = juice.sway * (adsHeld ? 0.45 : 1.0);
+        swayRoll.impulse(Math.max(-0.35, Math.min(0.35, -dx * 0.0028)) * sw);
+        swayPitch.impulse(Math.max(-0.22, Math.min(0.22, dy * 0.0018)) * sw);
+      });
+
+      window.addEventListener('keydown', (e) => {
+        const k = e.code;
+        if (!keys.has(k) && !e.repeat && (k === 'ShiftLeft' || k === 'ShiftRight')) {
+          toggleSprintStage();
+        }
+        if (padState.usingPad) {
+          padState.usingPad = false;
+          updateControlsLegend(false);
+        }
+        keys.add(k);
+        if (k === 'KeyW' || k === 'KeyA' || k === 'KeyS' || k === 'KeyD') animGraph.manualState = null;
+
+        if (k === 'Space' && player.grounded) {
+          e.preventDefault();
+          if (player.crouching) {
+            player.crouching = false;
+            landDip.impulse(0.22 * juice.sway);
+          } else {
+            player.vel[1] = 4.9;
+            player.grounded = false;
+            landDip.impulse(0.25 * juice.sway);
+          }
+        } else if ((k === 'KeyC' || k === 'ControlLeft') && !e.repeat) {
+          toggleCrouch();
+        } else if (k === 'KeyR' && !e.repeat) {
+          sprintStage = 0;
+          animGraph.triggerReload();
+        } else if ((k === 'KeyI' || k === 'KeyF') && !e.repeat) {
+          sprintStage = 0;
+          animGraph.triggerInspectMag();
+        } else if (k === 'KeyT' && !e.repeat) {
+          animGraph.tacSprintToggle = !animGraph.tacSprintToggle;
+          $('btnTac').classList.toggle('active', animGraph.tacSprintToggle);
+          $('btnTac').textContent = animGraph.tacSprintToggle ? 'Shift: Auto-Tac' : 'Shift: Walk→Spr→Tac';
+        } else if (/^Digit[1-8]$/.test(k) && !e.repeat) {
+          const slotMap = { Digit1: 'm4a1_mw', Digit2: 'akm', Digit3: 'ump', Digit4: 'shotgun', Digit5: 'awm', Digit6: 'usp', Digit7: 'm4a1', Digit8: 'video' };
+          const targetKey = slotMap[k];
+          if (activePack?.key === targetKey) {
+            if (animGraph.state === 'HOLSTERED') animGraph.triggerHolsterToggle();
+          } else {
+            loadFlipbookPack(targetKey);
+            showToast(PACK_CONFIG[targetKey].label);
+          }
+        } else if (k === 'KeyX' && !e.repeat) {
+          sprintStage = 0;
+          animGraph.triggerHolsterToggle();
+        }
+      });
+      window.addEventListener('keyup', (e) => {
+        keys.delete(e.code);
+      });
+
+      // UI bindings
+      const bindSlider = (id, outId, key) => {
+        const el = $(id);
+        el.addEventListener('input', () => {
+          juice[key] = Number(el.value);
+          $(outId).textContent = `${juice[key].toFixed(1)}×`;
+        });
+      };
+      bindSlider('slBreath', 'vBreath', 'breathing');
+      bindSlider('slSway', 'vSway', 'sway');
+      bindSlider('slKick', 'vKick', 'kick');
+
+      $('cadenceRow').addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-hz]');
+        if (!b) return;
+        animGraph.cadenceHz = Number(b.dataset.hz);
+        for (const btn of $('cadenceRow').querySelectorAll('button')) btn.classList.toggle('active', btn === b);
+      });
+      $('btnTac').addEventListener('click', () => {
+        animGraph.tacSprintToggle = !animGraph.tacSprintToggle;
+        $('btnTac').classList.toggle('active', animGraph.tacSprintToggle);
+        $('btnTac').textContent = animGraph.tacSprintToggle ? 'Shift: Auto-Tac' : 'Shift: Walk→Spr→Tac';
+      });
+      $('btnSfx').addEventListener('click', () => {
+        sfxEnabled = !sfxEnabled;
+        $('btnSfx').textContent = `SFX: ${sfxEnabled ? 'On' : 'Off'}`;
+        $('btnSfx').classList.toggle('active', sfxEnabled);
+      });
+
+      const skyUData = new Float32Array(16);
+      const sceneUData = new Float32Array(44);
+      const vmBufRaw = new ArrayBuffer(64);
+      const vmUU32 = new Uint32Array(vmBufRaw);
+      const vmUF32 = new Float32Array(vmBufRaw);
+      const identityMat = mat4Identity();
+
+      // Load AI-restyled MW2019 M4A1 flipbook pack by default (7 = Raw 3D M4, 8 = Video M4)
+      await loadFlipbookPack('m4a1_mw');
+
+      let lastTs = performance.now(), fpsAccum = 0, fpsFrames = 0;
+      let camOriginCache = [0, 1.66, 2.5], camForwardCache = [0, 0, -1];
+
+      function tick(ts) {
+        const dt = Math.min(0.05, Math.max(0.0001, (ts - lastTs) / 1000));
+        lastTs = ts;
+        const timeSec = ts * 0.001;
+
+        fpsAccum += dt; fpsFrames++;
+        if (fpsAccum >= 0.4) {
+          $('fpsReadout').textContent = `${Math.round(fpsFrames / fpsAccum)} fps`;
+          fpsAccum = 0; fpsFrames = 0;
+        }
+
+        // 1. Poll Gamepad + Merge KB/M & Controller Inputs (Walk / Toggle Sprint -> Tac-Sprint / Lean)
+        pollGamepad(dt);
+        const kbMoveF = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
+        const kbMoveR = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+        const moveF = Math.max(-1, Math.min(1, kbMoveF + padState.moveF));
+        const moveR = Math.max(-1, Math.min(1, kbMoveR + padState.moveR));
+        const wantAds = adsHeld || padState.ads;
+        const wantFire = triggerHeld || padState.fire;
+
+        if (moveF <= 0.15 || wantAds) sprintStage = 0;
+        const isSprinting = sprintStage >= 1 && moveF > 0.15 && !wantAds && player.grounded && !player.crouching;
+        const isTacSprint = sprintStage === 2 && isSprinting;
+        const maxSpeed = isTacSprint ? 8.6 : (isSprinting ? 6.8 : (player.crouching ? (wantAds ? 1.7 : 2.45) : (wantAds ? 2.5 : 4.4)));
+
+        // Crouch spring (0 = standing 1.66m, 1 = crouched 1.02m) + Lean (-1..+1)
+        crouchSpring.target = (player.crouching && player.grounded) ? 1.0 : 0.0;
+        const crouchVal = crouchSpring.step(dt);
+        const scopeSettleVal = scopeSettle.step(dt);
+
+        const leanInput = Math.max(-1, Math.min(1, (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0) + padState.lean));
+        leanSpring.target = isSprinting ? 0 : leanInput;
+        const leanVal = leanSpring.step(dt);
+
+        const sinY = Math.sin(player.yaw), cosY = Math.cos(player.yaw);
+        const fwdX = -sinY, fwdZ = -cosY, rgtX = cosY, rgtZ = -sinY;
+
+        let wishX = fwdX * moveF + rgtX * moveR, wishZ = fwdZ * moveF + rgtZ * moveR;
+        const wishLen = Math.hypot(wishX, wishZ);
+        if (wishLen > 0.001) {
+          const speedScale = Math.min(1.0, wishLen) * maxSpeed / wishLen;
+          wishX *= speedScale;
+          wishZ *= speedScale;
+        }
+
+        const accel = player.grounded ? 14.0 : 3.5;
+        player.vel[0] += (wishX - player.vel[0]) * Math.min(1, accel * dt);
+        player.vel[2] += (wishZ - player.vel[2]) * Math.min(1, accel * dt);
+
+        const wasGrounded = player.grounded, prevVy = player.vel[1];
+        player.vel[1] -= 14.5 * dt;
+        player.pos[0] += player.vel[0] * dt;
+        player.pos[1] += player.vel[1] * dt;
+        player.pos[2] += player.vel[2] * dt;
+
+        if (player.pos[1] <= 0) {
+          player.pos[1] = 0; player.vel[1] = 0; player.grounded = true;
+          if (!wasGrounded && prevVy < -1.5) {
+            landDip.impulse(Math.max(-1.6, prevVy * 0.24) * juice.sway);
+            rumblePad(40, 0.3, 0.15);
+          }
+        }
+        player.pos[0] = Math.max(-9.3, Math.min(9.3, player.pos[0]));
+        player.pos[2] = Math.max(-18.5, Math.min(9.4, player.pos[2]));
+
+        const horizSpeed = Math.hypot(player.vel[0], player.vel[2]);
+        const isMoving = player.grounded && horizSpeed > 0.55;
+        if (player.grounded && horizSpeed > 0.2) {
+          player.walkPhase += dt * (isTacSprint ? 13.0 : (isSprinting ? 11.2 : 8.2)) * Math.min(1.25, horizSpeed / 4.2);
+          player.exertion = Math.min(1, player.exertion + dt * (isSprinting ? 0.5 : 0.12));
+        } else {
+          player.exertion = Math.max(0, player.exertion - dt * 0.35);
+        }
+
+        // 2. Step AnimGraph + Fire
+        animGraph.updateLocomotion(isMoving, isSprinting, isTacSprint, wantAds);
+        animGraph.step(dt);
+        if (fireCooldown > 0) fireCooldown -= dt;
+        if (wantFire && fireCooldown <= 0) fireShot(camOriginCache, camForwardCache);
+
+        muzzleFlash = Math.max(0, muzzleFlash - dt * 22.0);
+        trauma = Math.max(0, trauma - dt * 5.2);
+        if (hitmarkerTimer > 0) {
+          hitmarkerTimer -= dt;
+          $('hitmarker').classList.toggle('show', hitmarkerTimer > 0);
+        }
+
+        // 3. Camera Juice (level horizon!) + Viewmodel Sway (strafe bank + mouse lag + bob!)
+        swayRoll.target = -moveR * 0.055 * juice.sway;
+        const kp = kickPitch.step(dt), ky = kickYaw.step(dt), kr = kickRoll.step(dt);
+        const kf = kickFov.step(dt), kz = kickZ.step(dt);
+        const sr = swayRoll.step(dt), sp = swayPitch.step(dt), ld = landDip.step(dt);
+
+        const crouchSteady = 1.0 - crouchVal * 0.28;
+        const adsSteady = (1.0 - animGraph.adsWeight * 0.62) * crouchSteady;
+        const adsVmSteady = 1.0 - animGraph.adsWeight * 0.82;
+        const bAmp = juice.breathing * adsSteady * (1.0 + player.exertion * 0.85);
+        const breathPitch = (Math.sin(timeSec * 1.45) * 0.0046 + Math.sin(timeSec * 2.9 + 0.7) * 0.0014) * bAmp;
+        const breathYaw   = Math.cos(timeSec * 0.725) * 0.0032 * bAmp;
+        const breathRoll  = Math.sin(timeSec * 0.725 + 1.1) * 0.0022 * bAmp;
+        const breathY     = Math.sin(timeSec * 1.45 - 0.5) * 0.011 * bAmp;
+
+        const moveBlend = player.grounded ? Math.min(1, horizSpeed / 4.2) * juice.sway * adsSteady : 0;
+        const bobScale = isTacSprint ? 1.8 : (isSprinting ? 1.45 : 1.0);
+        const bobY     = Math.sin(player.walkPhase * 2.0) * 0.036 * moveBlend * bobScale;
+        const bobX     = Math.cos(player.walkPhase) * 0.016 * moveBlend * bobScale;
+        const bobRoll  = Math.sin(player.walkPhase) * 0.012 * moveBlend * bobScale;
+        const bobPitch = Math.cos(player.walkPhase * 2.0) * 0.004 * moveBlend * bobScale;
+
+        // Lean: ±0.38m lateral peek + ±11.5 deg camera roll + subtle vertical arc drop
+        const leanCamRoll = -leanVal * 0.20;
+        const leanOffsetX =  leanVal * 0.38;
+        const leanDropY   = -Math.abs(leanVal) * 0.055;
+
+        const shake = trauma * trauma;
+        const finalYaw   = player.yaw + breathYaw + ky + Math.cos(timeSec * 83.0) * 0.009 * shake;
+        const finalPitch = Math.max(-1.45, Math.min(1.45,
+          player.pitch + breathPitch + kp + bobPitch + ld * 0.06 + Math.sin(timeSec * 67.0) * 0.012 * shake
+        ));
+        // Keep world camera horizon level on strafe/turn — strafe & look sway drive the viewmodel instead!
+        const finalRoll  = breathRoll + kr * 0.55 + bobRoll * 0.15 + leanCamRoll + Math.sin(timeSec * 53.0) * 0.014 * shake;
+
+        // Viewmodel sway offsets (UV space) + roll banking (radians)
+        const vmSwayX = Math.max(-0.045, Math.min(0.045,
+          (sr * 0.42 + Math.cos(player.walkPhase) * 0.007 * moveBlend * bobScale) * adsVmSteady
+        ));
+        const vmSwayY = Math.max(-0.040, Math.min(0.040,
+          (-sp * 0.38 + Math.sin(player.walkPhase * 2.0) * 0.008 * moveBlend * bobScale - ld * 0.045) * adsVmSteady
+        ));
+        const vmSwayRoll = Math.max(-0.11, Math.min(0.11,
+          (-sr * 1.05 + bobRoll * 0.9) * adsVmSteady
+        ));
+
+        const eyePos = [
+          player.pos[0] + rgtX * (bobX + leanOffsetX) - fwdX * (kz * 0.075),
+          player.pos[1] + player.eyeHeight - crouchVal * 0.64 + breathY + bobY + ld * 0.14 + leanDropY,
+          player.pos[2] + rgtZ * (bobX + leanOffsetX) - fwdZ * (kz * 0.075),
+        ];
+
+        const aspect = canvas.width / canvas.height;
+        const isSniperPack = activePack?.category === 'sniper';
+        const sprintFov = isTacSprint ? 0.10 : (isSprinting ? 0.06 : 0);
+        // Satisfying 2-stage Sniper ADS FOV curve: gentle pull during shoulder raise (0..0.72), snappy 4x optical lock-in (0.72..1.0)!
+        let adsFov;
+        if (isSniperPack) {
+          const w = animGraph.adsWeight;
+          const raiseT = Math.min(1, w / 0.72);
+          const raiseEase = raiseT * raiseT * (3 - 2 * raiseT);
+          const snapT = Math.max(0, Math.min(1, (w - 0.72) / 0.28));
+          const snapEase = 1 - Math.pow(1 - snapT, 3);
+          adsFov = -0.14 * raiseEase - 0.64 * snapEase - scopeSettleVal * 0.025;
+        } else {
+          const w = animGraph.adsWeight;
+          const ease = w * w * (3 - 2 * w);
+          adsFov = -0.32 * ease;
+        }
+        const fovY = 1.06 + adsFov + Math.max(-0.08, Math.min(0.24, kf * 0.095)) + sprintFov;
+        const proj = mat4Perspective(fovY, aspect, 0.1, 180);
+        const cam = mat4FromPosYawPitchRoll(eyePos, finalYaw, finalPitch, finalRoll);
+        const viewProj = mat4Mul(proj, cam.view);
+
+        // Tactical sniper scope reticle overlay with optical snap-in + live sway/breathing/recoil parallax!
+        const rawScopeT = isSniperPack ? Math.max(0, Math.min(1, (animGraph.adsWeight - 0.72) / 0.18)) : 0;
+        const scopeAlpha = 1 - Math.pow(1 - rawScopeT, 3);
+        const scopeEl = $('sniperScope');
+        if (scopeEl) {
+          scopeEl.style.opacity = scopeAlpha.toFixed(3);
+          if (scopeAlpha > 0.01) {
+            const retX = (-sr * 320 + ky * 220).toFixed(1);
+            const retY = (-sp * 260 - kp * 340 + breathPitch * 1200).toFixed(1);
+            const retScale = (0.94 + 0.06 * scopeAlpha + scopeSettleVal * 0.022).toFixed(4);
+            scopeEl.firstElementChild.style.transform = `translate3d(${retX}px, ${retY}px, 0) scale(${retScale})`;
+          }
+        }
+
+        camOriginCache = eyePos;
+        camForwardCache = cam.forward;
+        camRightCache = cam.right;
+        camUpCache = cam.up;
+
+        const gap = Math.round(5 + Math.max(0, kp * 42) + moveBlend * 5);
+        const ch = $('crosshair');
+        ch.style.setProperty('--gap', `${gap}px`);
+        ch.style.opacity = String((0.8 * (1.0 - animGraph.adsWeight)).toFixed(2));
+
+        for (const t of targets) { t.spring.step(dt); t.flash = Math.max(0, t.flash - dt * 8.0); }
+
+        const muzzleWorld = [
+          eyePos[0] + cam.forward[0] * 1.15 + cam.right[0] * 0.18 - cam.up[0] * 0.12,
+          eyePos[1] + cam.forward[1] * 1.15 + cam.right[1] * 0.18 - cam.up[1] * 0.12,
+          eyePos[2] + cam.forward[2] * 1.15 + cam.right[2] * 0.18 - cam.up[2] * 0.12,
+          muzzleFlash * 2.4,
+        ];
+
+        skyUData.set([
+          cam.forward[0], cam.forward[1], cam.forward[2], 0,
+          cam.right[0],   cam.right[1],   cam.right[2],   0,
+          cam.up[0],      cam.up[1],      cam.up[2],      0,
+          Math.tan(fovY * 0.5), aspect, muzzleFlash, 0,
+        ]);
+        device.queue.writeBuffer(skyUBuf, 0, skyUData);
+
+        const writeSlot = (slotIdx, modelMat, hitFlash) => {
+          sceneUData.set(viewProj, 0);
+          sceneUData.set(modelMat, 16);
+          sceneUData.set([eyePos[0], eyePos[1], eyePos[2], 0], 32);
+          sceneUData.set(muzzleWorld, 36);
+          sceneUData.set([hitFlash, 0, 0, 0], 40);
+          device.queue.writeBuffer(sceneUBuf, slotIdx * SLOT_STRIDE, sceneUData);
+        };
+        writeSlot(0, identityMat, 0);
+        for (let i = 0; i < 3; i++) writeSlot(i + 1, mat4TargetHinge(targets[i].x, targets[i].y, targets[i].z, targets[i].spring.x), targets[i].flash);
+
+        const dispFrame = animGraph.currentDisplayFrame();
+        const dispPage = (activePack && dispFrame >= 0) ? Math.floor(dispFrame / activePack.fb.framesPerPage) : -1;
+        const canDrawVm = Boolean(activePack && dispFrame >= 0 && activePack.loadedPages[dispPage] === 1 && scopeAlpha < 0.85);
+
+        if (canDrawVm) {
+          let ax = 1, ay = 1;
+          if (aspect > activePack.clipAspect) ay = activePack.clipAspect / aspect;
+          else ax = aspect / activePack.clipAspect;
+          const totalVmRoll = leanVal * 0.14 + vmSwayRoll - crouchVal * 0.032 * (1 - animGraph.adsWeight);
+          lastVmXform = { ax, ay, roll: totalVmRoll, sx: vmSwayX, sy: vmSwayY, isAds: animGraph.adsWeight, aspect };
+
+          vmUU32[0] = dispFrame;
+          vmUU32[1] = activePack.fb.cols;
+          vmUU32[2] = activePack.fb.rows;
+          vmUU32[3] = activePack.fb.framesPerPage;
+          vmUF32[4] = activePack.texW;
+          vmUF32[5] = activePack.texH;
+          vmUF32[6] = ax;
+          vmUF32[7] = ay;
+          vmUF32[8] = activePack.fb.armed ? 0.0 : muzzleFlash;
+          vmUF32[9] = totalVmRoll;
+          vmUF32[10] = animGraph.adsWeight;
+          vmUF32[11] = vmSwayX;
+          vmUF32[12] = vmSwayY;
+          vmUF32[13] = 0;
+          vmUF32[14] = 0;
+          vmUF32[15] = 0;
+          device.queue.writeBuffer(vmUBuf, 0, vmBufRaw);
+        }
+
+        // Step & pack 2D VFX sprites (0..flashCount-1 = Additive Flashes; flashCount..total-1 = Smoke + Brass)
+        let spIdx = 0;
+        const push2D = (u, v, sizeH, rot, tile, alpha, boost, r, g, b) => {
+          if (spIdx >= MAX_2D_SPRITES) return;
+          const o = spIdx * 12;
+          vfx2dData[o] = u; vfx2dData[o + 1] = v;
+          vfx2dData[o + 2] = sizeH / aspect; vfx2dData[o + 3] = sizeH;
+          vfx2dData[o + 4] = rot; vfx2dData[o + 5] = tile;
+          vfx2dData[o + 6] = alpha; vfx2dData[o + 7] = boost;
+          vfx2dData[o + 8] = r; vfx2dData[o + 9] = g; vfx2dData[o + 10] = b; vfx2dData[o + 11] = aspect;
+          spIdx++;
+        };
+        for (let i = flashSprites.length - 1; i >= 0; i--) {
+          const f = flashSprites[i]; f.life += dt;
+          if (f.life >= f.maxLife) { flashSprites.splice(i, 1); continue; }
+          const k = 1.0 - f.life / f.maxLife;
+          push2D(f.u, f.v, f.size * (0.85 + 0.35 * k), f.rot, f.tile, Math.min(1, k * 1.4), 2.35, 1.0, 0.88, 0.72);
+        }
+        const flashCount = spIdx;
+        for (let i = smokeSprites.length - 1; i >= 0; i--) {
+          const s = smokeSprites[i]; s.life += dt;
+          if (s.life >= s.maxLife) { smokeSprites.splice(i, 1); continue; }
+          s.u += s.vu * dt; s.v += s.vv * dt; s.rot += s.vrot * dt; s.size += s.grow * dt;
+          const t = s.life / s.maxLife;
+          const a = Math.sin(Math.min(1, t * 4.5) * Math.PI * 0.5) * (1.0 - t) * 0.34;
+          push2D(s.u, s.v, s.size, s.rot, s.tile, a, 1.0, 0.88, 0.90, 0.92);
+        }
+        for (let i = brassSprites.length - 1; i >= 0; i--) {
+          const b = brassSprites[i]; b.life += dt;
+          if (b.life >= b.maxLife || b.u > 1.25 || b.v > 1.25) { brassSprites.splice(i, 1); continue; }
+          b.vv += 2.6 * dt;
+          b.u += b.vu * dt; b.v += b.vv * dt; b.rot += b.vrot * dt;
+          const depthScale = 1.0 - 0.28 * (b.life / b.maxLife);
+          const tCol = b.tint || [1.0, 0.96, 0.84];
+          push2D(b.u, b.v, b.size * depthScale, b.rot, b.tile, 1.0, 1.18, tCol[0], tCol[1], tCol[2]);
+        }
+        const alpha2dCount = spIdx - flashCount;
+        if (spIdx > 0) device.queue.writeBuffer(vfx2dBuf, 0, vfx2dData.subarray(0, spIdx * 12));
+
+        // Step & pack 3D World-Space VFX (Tracers + Steel Sparks Additive, Dirt Dust Alpha)
+        let v3Add = 0, v3Alpha = 0;
+        const pushQuad3D = (arr, ptr, p0, p1, p2, p3, r, g, b, a) => {
+          if (ptr + 6 > MAX_3D_VERTS) return ptr;
+          for (const p of [p0, p1, p2, p0, p2, p3]) {
+            const o = ptr * 7;
+            arr[o] = p[0]; arr[o + 1] = p[1]; arr[o + 2] = p[2];
+            arr[o + 3] = r; arr[o + 4] = g; arr[o + 5] = b; arr[o + 6] = a;
+            ptr++;
+          }
+          return ptr;
+        };
+        const cr = cam.right, cu = cam.up;
+        for (let i = worldTracers.length - 1; i >= 0; i--) {
+          const tr = worldTracers[i]; tr.life += dt;
+          if (tr.life >= tr.maxLife) { worldTracers.splice(i, 1); continue; }
+          const k = 1.0 - tr.life / tr.maxLife;
+          const hw = 0.016 * k;
+          const s = tr.start, e = tr.end;
+          const p0 = [s[0] - cu[0] * hw, s[1] - cu[1] * hw, s[2] - cu[2] * hw];
+          const p1 = [s[0] + cu[0] * hw, s[1] + cu[1] * hw, s[2] + cu[2] * hw];
+          const p2 = [e[0] + cu[0] * hw, e[1] + cu[1] * hw, e[2] + cu[2] * hw];
+          const p3 = [e[0] - cu[0] * hw, e[1] - cu[1] * hw, e[2] - cu[2] * hw];
+          v3Add = pushQuad3D(vfx3dAddVerts, v3Add, p0, p1, p2, p3, 1.0, 0.84, 0.42, k * 0.85);
+        }
+        for (let i = worldSparks.length - 1; i >= 0; i--) {
+          const sp = worldSparks[i]; sp.life += dt;
+          if (sp.life >= sp.maxLife) { worldSparks.splice(i, 1); continue; }
+          sp.vel[1] -= 13.0 * dt;
+          const ox = sp.pos[0], oy = sp.pos[1], oz = sp.pos[2];
+          sp.pos[0] += sp.vel[0] * dt; sp.pos[1] += sp.vel[1] * dt; sp.pos[2] += sp.vel[2] * dt;
+          if (sp.pos[1] < 0.02) { sp.pos[1] = 0.02; sp.vel[1] *= -0.4; }
+          const k = 1.0 - sp.life / sp.maxLife;
+          const tail = [ox - sp.vel[0] * 0.018, oy - sp.vel[1] * 0.018, oz - sp.vel[2] * 0.018];
+          const hw = 0.014 * k;
+          v3Add = pushQuad3D(
+            vfx3dAddVerts, v3Add,
+            [tail[0] - cr[0] * hw, tail[1] - cr[1] * hw, tail[2] - cr[2] * hw],
+            [tail[0] + cr[0] * hw, tail[1] + cr[1] * hw, tail[2] + cr[2] * hw],
+            [sp.pos[0] + cr[0] * hw, sp.pos[1] + cr[1] * hw, sp.pos[2] + cr[2] * hw],
+            [sp.pos[0] - cr[0] * hw, sp.pos[1] - cr[1] * hw, sp.pos[2] - cr[2] * hw],
+            1.0, 0.72, 0.22, k
+          );
+        }
+        for (let i = worldDust.length - 1; i >= 0; i--) {
+          const du = worldDust[i]; du.life += dt;
+          if (du.life >= du.maxLife) { worldDust.splice(i, 1); continue; }
+          du.vel[1] -= 1.8 * dt;
+          du.pos[0] += du.vel[0] * dt; du.pos[1] += du.vel[1] * dt; du.pos[2] += du.vel[2] * dt;
+          du.size += 0.45 * dt;
+          const t = du.life / du.maxLife;
+          const r = du.size * 0.5;
+          const c = du.pos;
+          v3Alpha = pushQuad3D(
+            vfx3dAlphaVerts, v3Alpha,
+            [c[0] - cr[0] * r - cu[0] * r, c[1] - cr[1] * r - cu[1] * r, c[2] - cr[2] * r - cu[2] * r],
+            [c[0] + cr[0] * r - cu[0] * r, c[1] + cr[1] * r - cu[1] * r, c[2] + cr[2] * r - cu[2] * r],
+            [c[0] + cr[0] * r + cu[0] * r, c[1] + cr[1] * r + cu[1] * r, c[2] + cr[2] * r + cu[2] * r],
+            [c[0] - cr[0] * r + cu[0] * r, c[1] - cr[1] * r + cu[1] * r, c[2] - cr[2] * r + cu[2] * r],
+            0.66, 0.58, 0.45, (1.0 - t) * 0.48
+          );
+        }
+        if (v3Add > 0 || v3Alpha > 0) device.queue.writeBuffer(vfx3dUBuf, 0, viewProj);
+        if (v3Add > 0) device.queue.writeBuffer(vfx3dAddVbo, 0, vfx3dAddVerts.subarray(0, v3Add * 7));
+        if (v3Alpha > 0) device.queue.writeBuffer(vfx3dAlphaVbo, 0, vfx3dAlphaVerts.subarray(0, v3Alpha * 7));
+
+        const colorView = ctx.getCurrentTexture().createView();
+        const encoder = device.createCommandEncoder();
+
+        const worldPass = encoder.beginRenderPass({
+          colorAttachments: [{ view: colorView, clearValue: { r: 0.72, g: 0.76, b: 0.80, a: 1 }, loadOp: 'clear', storeOp: 'store' }],
+          depthStencilAttachment: { view: depthTex.createView(), depthClearValue: 1.0, depthLoadOp: 'clear', depthStoreOp: 'store' },
+        });
+        worldPass.setPipeline(skyPipeline);
+        worldPass.setBindGroup(0, skyBG);
+        worldPass.draw(3);
+
+        worldPass.setPipeline(worldPipeline);
+        worldPass.setVertexBuffer(0, worldVbo);
+        worldPass.setBindGroup(0, sceneBGs[0]);
+        worldPass.draw(worldVertCount);
+
+        worldPass.setVertexBuffer(0, targetVbo);
+        for (let i = 0; i < 3; i++) {
+          worldPass.setBindGroup(0, sceneBGs[i + 1]);
+          worldPass.draw(targetVertCount);
+        }
+        if (v3Alpha > 0) {
+          worldPass.setPipeline(vfx3dAlphaPipeline);
+          worldPass.setBindGroup(0, vfx3dAlphaBG);
+          worldPass.setVertexBuffer(0, vfx3dAlphaVbo);
+          worldPass.draw(v3Alpha);
+        }
+        if (v3Add > 0) {
+          worldPass.setPipeline(vfx3dAddPipeline);
+          worldPass.setBindGroup(0, vfx3dAddBG);
+          worldPass.setVertexBuffer(0, vfx3dAddVbo);
+          worldPass.draw(v3Add);
+        }
+        worldPass.end();
+
+        if (canDrawVm || spIdx > 0) {
+          const vmPass = encoder.beginRenderPass({
+            colorAttachments: [{ view: colorView, loadOp: 'load', storeOp: 'store' }],
+          });
+          // Draw additive Blender muzzle flash right behind the gun silhouette so rear sights naturally occlude its base!
+          if (flashCount > 0 && vfx2dAddBG) {
+            vmPass.setPipeline(vfx2dAddPipeline);
+            vmPass.setBindGroup(0, vfx2dAddBG);
+            vmPass.draw(6, flashCount, 0, 0);
+          }
+          if (canDrawVm) {
+            vmPass.setPipeline(vmPipeline);
+            vmPass.setBindGroup(0, activePack.vmBG);
+            vmPass.draw(3);
+          }
+          // Draw barrel smoke wisps & spinning ejected brass casings across foreground!
+          if (alpha2dCount > 0 && vfx2dAlphaBG) {
+            vmPass.setPipeline(vfx2dAlphaPipeline);
+            vmPass.setBindGroup(0, vfx2dAlphaBG);
+            vmPass.draw(6, alpha2dCount, 0, flashCount);
+          }
+          vmPass.end();
+        }
+
+        device.queue.submit([encoder.finish()]);
+        requestAnimationFrame(tick);
+      }
+
+      requestAnimationFrame(tick);
+    }
+
+    main().catch((err) => showError('Startup error', String(err?.message || err)));
+  </script>
+</body>
+</html>

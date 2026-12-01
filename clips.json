@@ -1,0 +1,143 @@
+{
+  "fps": 60,
+  "magSize": 30,
+  "defaultBlendFrames": 7,
+  "clips": [
+    {
+      "id": "holstered",
+      "name": "Holstered",
+      "short": "Holstered",
+      "start": 0,
+      "end": 47,
+      "loop": "pingpong",
+      "reverse": false,
+      "color": "#64748b",
+      "events": []
+    },
+    {
+      "id": "first_raise",
+      "name": "Equip / First Raise",
+      "short": "Equip",
+      "start": 48,
+      "end": 158,
+      "loop": "once",
+      "reverse": false,
+      "color": "#38bdf8",
+      "events": [
+        { "frame": 86, "type": "sfx_pull", "label": "CH Pull" },
+        { "frame": 111, "type": "chamber_ready", "label": "Bolt Home" }
+      ]
+    },
+    {
+      "id": "holster",
+      "name": "Holster",
+      "short": "Holster",
+      "start": 48,
+      "end": 92,
+      "loop": "once",
+      "reverse": true,
+      "color": "#94a3b8",
+      "events": []
+    },
+    {
+      "id": "idle",
+      "name": "Idle (Hipfire)",
+      "short": "Idle",
+      "start": 160,
+      "end": 211,
+      "loop": "pingpong",
+      "reverse": false,
+      "color": "#46c97d",
+      "events": []
+    },
+    {
+      "id": "reload_tactical",
+      "name": "Tactical Reload",
+      "short": "Tac Reload",
+      "start": 549,
+      "end": 735,
+      "loop": "once",
+      "reverse": false,
+      "color": "#f0a848",
+      "events": [
+        { "frame": 603, "type": "mag_grab", "label": "Mag Grab" },
+        { "frame": 648, "type": "mag_out", "label": "Mag Out" },
+        { "frame": 696, "type": "ammo_refill", "label": "Mag Seat" }
+      ]
+    },
+    {
+      "id": "reload_empty",
+      "name": "Empty Reload",
+      "short": "Empty Reload",
+      "start": 822,
+      "end": 976,
+      "loop": "once",
+      "reverse": false,
+      "color": "#f97316",
+      "events": [
+        { "frame": 840, "type": "mag_drop", "label": "Mag Drop" },
+        { "frame": 906, "type": "mag_in", "label": "Mag In" },
+        { "frame": 939, "type": "ammo_refill", "label": "Bolt Slap" }
+      ]
+    },
+    {
+      "id": "reload_tactical_fast",
+      "name": "Fast Tactical Reload",
+      "short": "Fast Tac",
+      "start": 1048,
+      "end": 1157,
+      "loop": "once",
+      "reverse": false,
+      "color": "#eab308",
+      "events": [
+        { "frame": 1091, "type": "mag_out", "label": "Mag Out" },
+        { "frame": 1120, "type": "ammo_refill", "label": "Mag Seat" }
+      ]
+    },
+    {
+      "id": "reload_empty_fast",
+      "name": "Fast Empty Reload",
+      "short": "Fast Empty",
+      "start": 1256,
+      "end": 1378,
+      "loop": "once",
+      "reverse": false,
+      "color": "#ef4444",
+      "events": [
+        { "frame": 1275, "type": "mag_drop", "label": "Mag Drop" },
+        { "frame": 1305, "type": "mag_in", "label": "Mag In" },
+        { "frame": 1343, "type": "ammo_refill", "label": "Bolt Slap" }
+      ]
+    },
+    {
+      "id": "inspect_loaded",
+      "name": "Inspect (Loaded)",
+      "short": "Inspect +",
+      "start": 213,
+      "end": 491,
+      "loop": "once",
+      "reverse": false,
+      "color": "#a78bfa",
+      "events": [
+        { "frame": 270, "type": "check_mag", "label": "Brass Check" },
+        { "frame": 331, "type": "mag_in", "label": "Mag Seat" },
+        { "frame": 420, "type": "press_check", "label": "Press Check" }
+      ]
+    },
+    {
+      "id": "inspect_empty",
+      "name": "Inspect (Empty)",
+      "short": "Inspect 0",
+      "start": 1480,
+      "end": 1932,
+      "loop": "once",
+      "reverse": false,
+      "color": "#c084fc",
+      "events": [
+        { "frame": 1590, "type": "check_mag", "label": "Empty Mag" },
+        { "frame": 1690, "type": "check_bolt", "label": "Open Bolt" },
+        { "frame": 1844, "type": "mag_in", "label": "Mag Seat" }
+      ]
+    }
+  ]
+}

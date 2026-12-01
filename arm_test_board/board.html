@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Armed Viewmodel Framing Board — M4A1 &amp; USP</title>
+<style>
+  :root {
+    --text: #e7ecee;
+    --muted: #93a1a8;
+    --surface: rgba(20, 25, 30, 0.72);
+    --border: rgba(255, 255, 255, 0.11);
+    --accent: #7ec8ff;
+    --accent-bg: rgba(126, 200, 255, 0.14);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    background: transparent;
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .group {
+    display: inline-flex;
+    gap: 4px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 3px;
+  }
+  button {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 120ms ease, color 120ms ease;
+  }
+  button:hover { color: var(--text); }
+  button.active {
+    background: var(--accent-bg);
+    color: var(--accent);
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 720px) {
+    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .stage {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+  }
+  .stage.bg-range {
+    background:
+      linear-gradient(180deg,
+        #7f9cb5 0%,
+        #a8bccd 46%,
+        #687166 47%,
+        #7a6b55 56%,
+        #968166 100%);
+  }
+  .stage.bg-dark {
+    background: radial-gradient(circle at 50% 45%, #232a32 0%, #101418 100%);
+  }
+  .stage.bg-checker {
+    background-color: #1c2228;
+    background-image:
+      linear-gradient(45deg, #273038 25%, transparent 25%),
+      linear-gradient(-45deg, #273038 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #273038 75%),
+      linear-gradient(-45deg, transparent 75%, #273038 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  }
+  .stage img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    user-select: none;
+    pointer-events: none;
+  }
+  .crosshair {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 120ms ease;
+  }
+  .show-crosshair .crosshair { opacity: 1; }
+  .crosshair::before, .crosshair::after {
+    content: "";
+    position: absolute;
+    background: rgba(110, 255, 165, 0.72);
+    box-shadow: 0 0 2px rgba(0, 0, 0, 0.9);
+  }
+  .crosshair::before {
+    left: 50%;
+    top: calc(50% - 10px);
+    width: 1px;
+    height: 20px;
+    transform: translateX(-0.5px);
+  }
+  .crosshair::after {
+    top: 50%;
+    left: calc(50% - 10px);
+    height: 1px;
+    width: 20px;
+    transform: translateY(-0.5px);
+  }
+  .crosshair .ring {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    border: 1px solid rgba(110, 255, 165, 0.85);
+    transform: translate(-50%, -50%);
+  }
+  .meta {
+    padding: 7px 9px 8px;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+    border-top: 1px solid var(--border);
+  }
+  .label {
+    font-weight: 700;
+    font-size: 12px;
+    letter-spacing: 0.03em;
+    color: var(--text);
+  }
+  .sub {
+    font-size: 11px;
+    color: var(--muted);
+    text-align: right;
+  }
+  .weapon-tag {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(12, 16, 20, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #d6e4ee;
+  }
+</style>
+</head>
+<body class="show-crosshair">
+  <div class="toolbar">
+    <div class="group" id="weaponTabs">
+      <button data-weapon="m4" class="active">M4A1 Rifle (6)</button>
+      <button data-weapon="usp">USP Pistol (6)</button>
+      <button data-weapon="both">Compare All (12)</button>
+    </div>
+    <div class="group" id="bgTabs">
+      <button data-bg="bg-range" class="active">Range</button>
+      <button data-bg="bg-dark">Dark</button>
+      <button data-bg="bg-checker">Alpha</button>
+      <button id="toggleCrosshair" class="active">Crosshair</button>
+    </div>
+  </div>
+  <div class="grid" id="grid"></div>
+
+<script>
+  const POSES = [
+    { key: "idle",        name: "IDLE",        hint: "Hipfire ready" },
+    { key: "ads",         name: "ADS",         hint: "Hold RMB · (50%, 50%)" },
+    { key: "walk",        name: "WALK",        hint: "WASD normal move" },
+    { key: "sprint",      name: "SPRINT",      hint: "Shift · low diagonal" },
+    { key: "tac_sprint",  name: "TAC_SPRINT",  hint: "Shift→Shift · 1-hand right" },
+    { key: "inspect_mag", name: "INSPECT_MAG", hint: "Mag check · feed lips up" },
+  ];
+
+  let activeWeapon = "m4";
+  let activeBg = "bg-range";
+  const grid = document.getElementById("grid");
+
+  function render() {
+    const items = [];
+    if (activeWeapon === "m4" || activeWeapon === "both") {
+      for (const p of POSES) items.push({ weapon: "M4A1", src: `m4_${p.key}.png`, ...p });
+    }
+    if (activeWeapon === "usp" || activeWeapon === "both") {
+      for (const p of POSES) items.push({ weapon: "USP", src: `usp_${p.key}.png`, ...p });
+    }
+    grid.innerHTML = items.map(it => `
+      <div class="card">
+        <div class="stage ${activeBg}">
+          <img src="${it.src}" alt="${it.weapon} ${it.name}" />
+          <div class="crosshair"><div class="ring"></div></div>
+          <div class="weapon-tag">${it.weapon}</div>
+        </div>
+        <div class="meta">
+          <span class="label">${it.name}</span>
+          <span class="sub">${it.hint}</span>
+        </div>
+      </div>
+    `).join("");
+  }
+
+  document.getElementById("weaponTabs").addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-weapon]");
+    if (!btn) return;
+    activeWeapon = btn.dataset.weapon;
+    document.querySelectorAll("#weaponTabs button").forEach(b => b.classList.toggle("active", b === btn));
+    render();
+  });
+
+  document.getElementById("bgTabs").addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    if (btn.id === "toggleCrosshair") {
+      const on = document.body.classList.toggle("show-crosshair");
+      btn.classList.toggle("active", on);
+      return;
+    }
+    if (btn.dataset.bg) {
+      activeBg = btn.dataset.bg;
+      document.querySelectorAll("#bgTabs button[data-bg]").forEach(b => b.classList.toggle("active", b === btn));
+      render();
+    }
+  });
+
+  render();
+</script>
+</body>
+</html>

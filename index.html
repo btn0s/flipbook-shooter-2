@@ -1,0 +1,2114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>WebGPU Flipbook State Machine — MWII M4</title>
+  <style>
+    :root {
+      --bg: #090a0c;
+      --surface: #111317;
+      --surface-hi: #191c22;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-hi: rgba(255, 255, 255, 0.16);
+      --text: #eceef2;
+      --muted: #868d9c;
+      --accent: #f0a848;
+      --accent-dim: rgba(240, 168, 72, 0.18);
+      --ok: #46c97d;
+      --danger: #ef5350;
+      --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+
+    .app {
+      display: grid;
+      grid-template-rows: 46px 1fr auto;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Top bar */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(12, 13, 16, 0.94);
+      gap: 14px;
+    }
+
+    .title-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      flex: 0 0 auto;
+      transition: background-color 180ms ease;
+    }
+    .status-dot.ready { background: var(--ok); }
+    .status-dot.error { background: var(--danger); }
+
+    .title {
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .seg-tabs {
+      display: inline-flex;
+      background: #0b0c0f;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .seg-tabs button {
+      height: 24px;
+      padding: 0 11px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 500;
+      border-radius: 4px;
+    }
+    .seg-tabs button:hover { color: var(--text); background: rgba(255,255,255,0.04); }
+    .seg-tabs button.active {
+      background: var(--surface-hi);
+      color: var(--text);
+      box-shadow: 0 1px 2px rgba(0,0,0,0.4);
+    }
+
+    .meta {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    /* Main workspace: stage + right state machine inspector */
+    .workspace {
+      display: grid;
+      grid-template-columns: 1fr 312px;
+      min-height: 0;
+      min-width: 0;
+    }
+    .workspace.timeline-only {
+      grid-template-columns: 1fr 272px;
+    }
+
+    .stage {
+      position: relative;
+      display: grid;
+      place-items: center;
+      padding: 16px;
+      min-height: 0;
+      min-width: 0;
+      background: radial-gradient(circle at 50% 45%, #12151b 0%, #090a0c 74%);
+    }
+
+    .canvas-wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: grid;
+      place-items: center;
+    }
+
+    canvas {
+      display: block;
+      max-width: 100%;
+      max-height: 100%;
+      aspect-ratio: 16 / 9;
+      background: #050607;
+      border-radius: 6px;
+      box-shadow: 0 18px 60px rgba(0, 0, 0, 0.65), 0 0 0 1px var(--border);
+      cursor: crosshair;
+    }
+    .timeline-mode canvas { cursor: pointer; }
+
+    /* Minimal HUD overlay anchored cleanly inside canvas corner */
+    .stage-hud {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 14px 16px;
+    }
+
+    .hud-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .state-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 10px;
+      border-radius: 5px;
+      background: rgba(9, 10, 12, 0.72);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      font-family: var(--mono);
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+    }
+    .state-swatch {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ok);
+    }
+    .state-name {
+      color: var(--text);
+      font-weight: 600;
+      letter-spacing: 0.03em;
+    }
+    .state-sub {
+      color: var(--muted);
+    }
+
+    .event-toast {
+      padding: 4px 9px;
+      border-radius: 4px;
+      background: rgba(240, 168, 72, 0.18);
+      border: 1px solid rgba(240, 168, 72, 0.45);
+      color: #ffd394;
+      font-family: var(--mono);
+      font-size: 11px;
+      opacity: 0;
+      transform: translateY(-3px);
+      transition: opacity 120ms ease, transform 120ms ease;
+    }
+    .event-toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .hud-bottom {
+      display: flex;
+      align-items: flex-end;
+      justify-content: flex-end;
+    }
+
+    .ammo-hud {
+      display: flex;
+      align-items: baseline;
+      gap: 5px;
+      padding: 6px 12px;
+      border-radius: 6px;
+      background: rgba(9, 10, 12, 0.74);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+    }
+    .ammo-cur {
+      font-size: 24px;
+      font-weight: 600;
+      line-height: 1;
+      color: var(--text);
+      min-width: 2ch;
+      text-align: right;
+    }
+    .ammo-cur.low { color: var(--accent); }
+    .ammo-cur.empty { color: var(--danger); }
+    .ammo-sep { color: var(--muted); font-size: 13px; }
+    .ammo-max { color: var(--muted); font-size: 13px; }
+
+    .timeline-mode .stage-hud { display: none; }
+
+    .error-banner {
+      position: absolute;
+      inset: 24px;
+      margin: auto;
+      max-width: 460px;
+      height: fit-content;
+      padding: 20px 22px;
+      border-radius: 10px;
+      background: var(--surface);
+      border: 1px solid rgba(232, 85, 85, 0.4);
+      display: none;
+    }
+    .error-banner.visible { display: block; }
+    .error-banner h2 { margin: 0 0 8px; font-size: 15px; color: #f38888; }
+    .error-banner p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+
+    /* Sidebar */
+    aside {
+      border-left: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow-y: auto;
+    }
+
+    .panel-section {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    /* SVG State Graph */
+    .graph-box {
+      background: #0b0c0f;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px;
+    }
+    .graph-box svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    .fsm-edge {
+      stroke: rgba(255, 255, 255, 0.16);
+      stroke-width: 1.3;
+      fill: none;
+      transition: stroke 160ms ease, stroke-width 160ms ease;
+    }
+    .fsm-edge.lit {
+      stroke: var(--accent);
+      stroke-width: 2.1;
+    }
+    .fsm-node {
+      cursor: pointer;
+    }
+    .fsm-node rect {
+      fill: #15181e;
+      stroke: rgba(255, 255, 255, 0.14);
+      stroke-width: 1.2;
+      rx: 5;
+      transition: fill 140ms ease, stroke 140ms ease;
+    }
+    .fsm-node:hover rect {
+      fill: #1d212a;
+      stroke: rgba(255, 255, 255, 0.34);
+    }
+    .fsm-node.active rect {
+      fill: rgba(240, 168, 72, 0.16);
+      stroke: var(--accent);
+      stroke-width: 1.8;
+    }
+    .fsm-node text {
+      fill: var(--text);
+      font-family: var(--mono);
+      font-size: 9.5px;
+      font-weight: 600;
+      text-anchor: middle;
+      dominant-baseline: central;
+      pointer-events: none;
+    }
+    .fsm-node .node-sub {
+      fill: var(--muted);
+      font-size: 7.8px;
+      font-weight: 400;
+    }
+
+    /* Trigger buttons grid */
+    .action-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .action-btn {
+      height: 32px;
+      padding: 0 10px;
+      justify-content: space-between;
+      font-size: 12px;
+    }
+    .action-btn kbd {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.06);
+      padding: 1px 5px;
+      border-radius: 3px;
+    }
+    .action-btn.primary {
+      background: rgba(240, 168, 72, 0.14);
+      border-color: rgba(240, 168, 72, 0.42);
+      color: #ffd394;
+    }
+    .action-btn.primary:hover {
+      background: rgba(240, 168, 72, 0.22);
+    }
+
+    /* Blackboard rows */
+    .bb-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+    }
+    .bb-label { color: var(--muted); }
+    .bb-controls {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .bb-slider {
+      width: 96px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .bb-val {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text);
+      min-width: 28px;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Clip list */
+    .clip-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .clip-item {
+      display: grid;
+      grid-template-columns: 8px 1fr auto;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 5px;
+      border: 1px solid transparent;
+      background: rgba(255, 255, 255, 0.025);
+      cursor: pointer;
+      transition: background-color 110ms ease, border-color 110ms ease;
+    }
+    .clip-item:hover {
+      background: rgba(255, 255, 255, 0.06);
+    }
+    .clip-item.active {
+      background: rgba(255, 255, 255, 0.085);
+      border-color: var(--border-hi);
+    }
+    .clip-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+    }
+    .clip-title {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .clip-range {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Footer transport */
+    footer {
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      padding: 9px 16px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .timeline-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .scrubber {
+      position: relative;
+      flex: 1;
+      height: 24px;
+      display: flex;
+      align-items: center;
+      cursor: ew-resize;
+      touch-action: none;
+    }
+
+    .track {
+      position: relative;
+      width: 100%;
+      height: 8px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.07);
+      overflow: hidden;
+    }
+
+    .atlas-pages-bar {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: 1fr;
+      gap: 1px;
+    }
+    .atlas-seg { background: transparent; }
+    .atlas-seg.loaded { background: rgba(255, 255, 255, 0.11); }
+
+    .slice-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    .slice-band {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      opacity: 0.45;
+      border-left: 1px solid rgba(0,0,0,0.5);
+    }
+    .slice-band.active {
+      opacity: 0.85;
+    }
+
+    .event-markers {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    .ev-tick {
+      position: absolute;
+      top: 50%;
+      width: 6px;
+      height: 6px;
+      background: #fff;
+      border: 1px solid #090a0c;
+      transform: translate(-50%, -50%) rotate(45deg);
+      opacity: 0.85;
+    }
+    .ev-tick.ammo_refill {
+      background: var(--accent);
+      width: 8px;
+      height: 8px;
+    }
+
+    .progress-fill {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 0%;
+      background: var(--accent);
+      opacity: 0.9;
+      pointer-events: none;
+    }
+
+    .playhead {
+      position: absolute;
+      top: 50%;
+      left: 0%;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.6);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+
+    .readout {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+      white-space: nowrap;
+      width: 268px;
+      text-align: right;
+      flex: 0 0 auto;
+    }
+    .readout .dim { color: var(--muted); }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .divider {
+      width: 1px;
+      height: 18px;
+      background: var(--border);
+      margin: 0 5px;
+    }
+
+    button {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface-hi);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 12px;
+      font-weight: 500;
+      height: 28px;
+      padding: 0 9px;
+      border-radius: 5px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      font-variant-numeric: tabular-nums;
+      transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease;
+    }
+    button:hover { background: #232730; border-color: var(--border-hi); }
+    button:active { transform: translateY(0.5px); }
+    button.active {
+      background: var(--accent-dim);
+      border-color: rgba(240, 168, 72, 0.62);
+      color: var(--accent);
+    }
+    button.icon-btn { width: 28px; padding: 0; }
+    button.mini-btn { height: 24px; padding: 0 7px; font-size: 11px; font-family: var(--mono); }
+    button.play-btn {
+      width: 64px;
+      background: var(--text);
+      color: #0b0c0e;
+      border-color: transparent;
+      font-weight: 600;
+    }
+    button.play-btn:hover { background: #fff; }
+
+    .speed-group button {
+      min-width: 40px;
+      padding: 0 6px;
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+
+    @media (max-width: 960px) {
+      .workspace, .workspace.timeline-only {
+        grid-template-columns: 1fr;
+        grid-template-rows: 1fr 250px;
+      }
+      aside {
+        border-left: none;
+        border-top: 1px solid var(--border);
+      }
+      .meta-extra { display: none; }
+      .readout { width: auto; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app" id="appRoot">
+    <header>
+      <div class="title-group">
+        <span class="status-dot" id="statusDot"></span>
+        <span class="title" id="videoTitle">MWII M4 — WebGPU Flipbook</span>
+      </div>
+
+      <div class="seg-tabs" id="modeTabs">
+        <button data-mode="fsm" class="active">State Machine</button>
+        <button data-mode="timeline">Timeline &amp; Slices</button>
+      </div>
+
+      <div class="meta">
+        <span id="gpuStatus">Initializing WebGPU…</span>
+        <span class="meta-extra" id="atlasInfo"></span>
+      </div>
+    </header>
+
+    <div class="workspace" id="workspace">
+      <main class="stage">
+        <div class="canvas-wrap" id="canvasWrap">
+          <canvas id="gpuCanvas"></canvas>
+
+          <div class="stage-hud">
+            <div class="hud-top">
+              <div class="state-badge">
+                <span class="state-swatch" id="hudSwatch"></span>
+                <span class="state-name" id="hudState">EQUIP</span>
+                <span class="state-sub" id="hudClip">first_raise</span>
+              </div>
+              <div class="event-toast" id="eventToast"></div>
+            </div>
+            <div class="hud-bottom">
+              <div class="ammo-hud" title="Magazine ammo (LMB / F to fire, R to reload)">
+                <span class="ammo-cur" id="ammoCur">30</span>
+                <span class="ammo-sep">/</span>
+                <span class="ammo-max" id="ammoMax">30</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="error-banner" id="errorBanner">
+            <h2 id="errorTitle">WebGPU Unavailable</h2>
+            <p id="errorBody"></p>
+          </div>
+        </div>
+      </main>
+
+      <aside>
+        <!-- State Machine Controls (shown in FSM mode) -->
+        <div class="panel-section" id="fsmGraphSection">
+          <div class="section-head">
+            <span>State Graph</span>
+            <span id="transitionLabel" style="font-family:var(--mono);font-weight:400;text-transform:none">→ EQUIP</span>
+          </div>
+          <div class="graph-box">
+            <svg viewBox="0 0 270 158" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                  <path d="M 0 1 L 7 4 L 0 7 z" fill="rgba(255,255,255,0.28)" />
+                </marker>
+                <marker id="arrow-lit" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                  <path d="M 0 1 L 7 4 L 0 7 z" fill="#f0a848" />
+                </marker>
+              </defs>
+
+              <!-- Edges -->
+              <path id="edge-HOLSTERED-EQUIP" class="fsm-edge" d="M 52 38 L 106 38" marker-end="url(#arrow)" />
+              <path id="edge-EQUIP-IDLE" class="fsm-edge" d="M 135 56 L 135 80" marker-end="url(#arrow)" />
+              <path id="edge-IDLE-HOLSTER" class="fsm-edge" d="M 103 98 Q 62 98 46 66" marker-end="url(#arrow)" />
+              <path id="edge-HOLSTER-HOLSTERED" class="fsm-edge" d="M 35 66 L 35 56" marker-end="url(#arrow)" />
+              <path id="edge-IDLE-RELOAD" class="fsm-edge" d="M 167 93 L 210 56" marker-end="url(#arrow)" />
+              <path id="edge-RELOAD-IDLE" class="fsm-edge" d="M 218 66 L 170 100" marker-end="url(#arrow)" />
+              <path id="edge-IDLE-INSPECT" class="fsm-edge" d="M 167 108 L 204 128" marker-end="url(#arrow)" />
+              <path id="edge-INSPECT-IDLE" class="fsm-edge" d="M 200 136 L 160 116" marker-end="url(#arrow)" />
+
+              <!-- Nodes -->
+              <g class="fsm-node" data-node="HOLSTERED" transform="translate(8, 20)">
+                <rect width="74" height="34" />
+                <text x="37" y="13">HOLSTERED</text>
+                <text x="37" y="25" class="node-sub">0..47</text>
+              </g>
+
+              <g class="fsm-node" data-node="EQUIP" transform="translate(104, 20)">
+                <rect width="62" height="34" />
+                <text x="31" y="13">EQUIP</text>
+                <text x="31" y="25" class="node-sub">48..158</text>
+              </g>
+
+              <g class="fsm-node" data-node="IDLE" transform="translate(103, 82)">
+                <rect width="64" height="36" />
+                <text x="32" y="14">IDLE</text>
+                <text x="32" y="26" class="node-sub">160..211</text>
+              </g>
+
+              <g class="fsm-node" data-node="RELOAD" transform="translate(194, 20)">
+                <rect width="68" height="44" />
+                <text x="34" y="15">RELOAD</text>
+                <text x="34" y="28" class="node-sub" id="nodeReloadSub">tac / empty</text>
+              </g>
+
+              <g class="fsm-node" data-node="INSPECT" transform="translate(194, 110)">
+                <rect width="68" height="38" />
+                <text x="34" y="14">INSPECT</text>
+                <text x="34" y="27" class="node-sub" id="nodeInspectSub">loaded / 0</text>
+              </g>
+            </svg>
+          </div>
+
+          <div class="action-grid">
+            <button class="action-btn primary" id="actFire"><span>Fire</span><kbd>F / LMB</kbd></button>
+            <button class="action-btn" id="actReload"><span>Reload</span><kbd>R</kbd></button>
+            <button class="action-btn" id="actInspect"><span>Inspect</span><kbd>I</kbd></button>
+            <button class="action-btn" id="actHolster"><span>Holster</span><kbd>Q</kbd></button>
+          </div>
+        </div>
+
+        <!-- Blackboard -->
+        <div class="panel-section" id="blackboardSection">
+          <div class="section-head">
+            <span>Blackboard</span>
+            <span id="bbSummary" style="font-family:var(--mono);font-weight:400;text-transform:none">30/30 · Std</span>
+          </div>
+
+          <div class="bb-row">
+            <span class="bb-label">Ammo</span>
+            <div class="bb-controls">
+              <button class="mini-btn" id="btnAmmoEmpty" title="Set ammo to 0 to test Empty Reload / Empty Inspect">0</button>
+              <button class="mini-btn" id="btnAmmoHalf">15</button>
+              <button class="mini-btn" id="btnAmmoFull">30</button>
+            </div>
+          </div>
+
+          <div class="bb-row">
+            <span class="bb-label">Sleight of Hand</span>
+            <div class="bb-controls">
+              <button class="mini-btn" id="btnFastHands">Off</button>
+            </div>
+          </div>
+
+          <div class="bb-row">
+            <span class="bb-label">GPU Blend</span>
+            <div class="bb-controls">
+              <input type="range" class="bb-slider" id="blendSlider" min="0" max="15" step="1" value="7" />
+              <span class="bb-val" id="blendVal">7f</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sliced Animations Deck -->
+        <div class="panel-section" style="flex:1;border-bottom:none;">
+          <div class="section-head">
+            <span>Sliced Clips (10)</span>
+            <span style="font-family:var(--mono);font-weight:400;text-transform:none">60 fps</span>
+          </div>
+          <div class="clip-list" id="clipList"></div>
+        </div>
+      </aside>
+    </div>
+
+    <footer>
+      <div class="timeline-row">
+        <div class="scrubber" id="scrubber" aria-label="Timeline">
+          <div class="track">
+            <div class="atlas-pages-bar" id="atlasPagesBar"></div>
+            <div class="slice-overlay" id="sliceOverlay"></div>
+            <div class="progress-fill" id="progressFill"></div>
+            <div class="event-markers" id="eventMarkers"></div>
+          </div>
+          <div class="playhead" id="playhead"></div>
+        </div>
+        <div class="readout" id="readout">0001<span class="dim">/2013</span> · 00.00s · <span class="dim">P00[0,0]</span></div>
+      </div>
+
+      <div class="controls">
+        <div class="group">
+          <button class="play-btn" id="btnPlay" title="Play / Pause (Space)">Pause</button>
+          <button class="icon-btn" id="btnPrev" title="Previous frame (← / ,)">‹</button>
+          <button class="icon-btn" id="btnNext" title="Next frame (→ / .)">›</button>
+          <div class="divider"></div>
+          <div class="group speed-group" id="speedGroup">
+            <button data-speed="0.25">0.25×</button>
+            <button data-speed="0.5">0.5×</button>
+            <button data-speed="1" class="active">1×</button>
+            <button data-speed="1.5">1.5×</button>
+          </div>
+        </div>
+
+        <div class="group">
+          <button id="btnOnion" title="Onion-skin ±2 frames in WGSL (G)">Onion</button>
+          <button id="btnAtlas" title="Inspect active GPU texture_2d_array sheet (A)">Atlas</button>
+          <button id="btnDetail" class="active" title="Swap paused frame to native 1080p dump (H)">1080p Pause</button>
+          <button id="btnAudio" title="Toggle clip audio & SFX (M)">Audio</button>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <script type="module">
+    const $ = (id) => document.getElementById(id);
+    const appRoot = $('appRoot');
+    const workspace = $('workspace');
+    const canvas = $('gpuCanvas');
+    const canvasWrap = $('canvasWrap');
+    const statusDot = $('statusDot');
+    const gpuStatus = $('gpuStatus');
+    const atlasInfo = $('atlasInfo');
+    const scrubber = $('scrubber');
+    const atlasPagesBar = $('atlasPagesBar');
+    const sliceOverlay = $('sliceOverlay');
+    const eventMarkers = $('eventMarkers');
+    const progressFill = $('progressFill');
+    const playhead = $('playhead');
+    const readout = $('readout');
+    const clipListEl = $('clipList');
+    const hudSwatch = $('hudSwatch');
+    const hudState = $('hudState');
+    const hudClip = $('hudClip');
+    const eventToast = $('eventToast');
+    const ammoCurEl = $('ammoCur');
+    const ammoMaxEl = $('ammoMax');
+    const transitionLabel = $('transitionLabel');
+    const nodeReloadSub = $('nodeReloadSub');
+    const nodeInspectSub = $('nodeInspectSub');
+    const bbSummary = $('bbSummary');
+
+    const btnPlay = $('btnPlay');
+    const btnPrev = $('btnPrev');
+    const btnNext = $('btnNext');
+    const btnOnion = $('btnOnion');
+    const btnAtlas = $('btnAtlas');
+    const btnDetail = $('btnDetail');
+    const btnAudio = $('btnAudio');
+    const btnFastHands = $('btnFastHands');
+    const blendSlider = $('blendSlider');
+    const blendVal = $('blendVal');
+
+    function showError(title, body) {
+      statusDot.classList.add('error');
+      gpuStatus.textContent = title;
+      $('errorTitle').textContent = title;
+      $('errorBody').textContent = body;
+      $('errorBanner').classList.add('visible');
+    }
+
+    const WGSL = /* wgsl */ `
+      struct Uniforms {
+        frameA: u32,
+        frameB: u32,
+        frameCount: u32,
+        cols: u32,
+        rows: u32,
+        framesPerPage: u32,
+        atlasWidth: f32,
+        atlasHeight: f32,
+        blendAlpha: f32,
+        recoil: f32,
+        mode: u32,       // 0 = flipbook, 1 = onion, 2 = atlas inspector
+        useDetail: u32,  // 1 = sample native 1080p paused frame
+      };
+
+      @group(0) @binding(0) var<uniform> u: Uniforms;
+      @group(0) @binding(1) var samp: sampler;
+      @group(0) @binding(2) var flipbookTex: texture_2d_array<f32>;
+      @group(0) @binding(3) var detailTex: texture_2d<f32>;
+
+      struct VSOut {
+        @builtin(position) pos: vec4<f32>,
+        @location(0) uv: vec2<f32>,
+      };
+
+      @vertex
+      fn vsMain(@builtin(vertex_index) vid: u32) -> VSOut {
+        var positions = array<vec2<f32>, 3>(
+          vec2<f32>(-1.0, -1.0),
+          vec2<f32>( 3.0, -1.0),
+          vec2<f32>(-1.0,  3.0)
+        );
+        let p = positions[vid];
+        var out: VSOut;
+        out.pos = vec4<f32>(p, 0.0, 1.0);
+        out.uv = vec2<f32>((p.x + 1.0) * 0.5, (1.0 - p.y) * 0.5);
+        return out;
+      }
+
+      fn sampleFlipbookFrame(idx: u32, uv: vec2<f32>) -> vec4<f32> {
+        let clamped = min(idx, u.frameCount - 1u);
+        let page = clamped / u.framesPerPage;
+        let local = clamped % u.framesPerPage;
+        let col = local % u.cols;
+        let row = local / u.cols;
+
+        let cellSize = vec2<f32>(1.0 / f32(u.cols), 1.0 / f32(u.rows));
+        let halfTexel = vec2<f32>(0.5 / u.atlasWidth, 0.5 / u.atlasHeight);
+        let uvMin = vec2<f32>(f32(col), f32(row)) * cellSize + halfTexel;
+        let uvMax = vec2<f32>(f32(col + 1u), f32(row + 1u)) * cellSize - halfTexel;
+        let atlasUV = mix(uvMin, uvMax, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)));
+        return textureSampleLevel(flipbookTex, samp, atlasUV, i32(page), 0.0);
+      }
+
+      @fragment
+      fn fsMain(in: VSOut) -> @location(0) vec4<f32> {
+        if (u.mode == 2u) {
+          let page = u.frameA / u.framesPerPage;
+          let local = u.frameA % u.framesPerPage;
+          let activeCol = local % u.cols;
+          let activeRow = local / u.cols;
+
+          var colRgb = textureSampleLevel(flipbookTex, samp, in.uv, i32(page), 0.0).rgb;
+
+          let gridPos = in.uv * vec2<f32>(f32(u.cols), f32(u.rows));
+          let cellCoord = vec2<u32>(floor(gridPos));
+          let cellFrac = fract(gridPos);
+          let cellIdx = page * u.framesPerPage + cellCoord.y * u.cols + cellCoord.x;
+          let isActive = (cellCoord.x == activeCol && cellCoord.y == activeRow);
+
+          if (cellIdx >= u.frameCount) {
+            colRgb = vec3<f32>(0.03, 0.035, 0.045);
+          } else if (!isActive) {
+            colRgb *= 0.68;
+          }
+
+          let lineThickness = vec2<f32>(0.008, 0.014);
+          if (cellFrac.x < lineThickness.x || cellFrac.y < lineThickness.y) {
+            colRgb = mix(colRgb, vec3<f32>(0.35, 0.38, 0.44), 0.35);
+          }
+          if (isActive) {
+            let bw = vec2<f32>(0.028, 0.048);
+            if (cellFrac.x < bw.x || cellFrac.x > (1.0 - bw.x) ||
+                cellFrac.y < bw.y || cellFrac.y > (1.0 - bw.y)) {
+              colRgb = vec3<f32>(0.94, 0.66, 0.28);
+            }
+          }
+          return vec4<f32>(colRgb, 1.0);
+        }
+
+        // Subtle procedural recoil kick when firing in State Machine mode
+        var uv = in.uv;
+        if (u.recoil > 0.001) {
+          let k = u.recoil;
+          let zoom = 1.0 - k * 0.028;
+          uv = (uv - vec2<f32>(0.5, 0.5)) * zoom + vec2<f32>(0.5, 0.5);
+          uv.y += k * 0.018;
+        }
+
+        var baseColor: vec3<f32>;
+        if (u.useDetail == 1u) {
+          baseColor = textureSampleLevel(detailTex, samp, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+        } else {
+          let colA = sampleFlipbookFrame(u.frameA, uv).rgb;
+          if (u.blendAlpha > 0.001) {
+            let colB = sampleFlipbookFrame(u.frameB, uv).rgb;
+            let t = smoothstep(0.0, 1.0, u.blendAlpha);
+            baseColor = mix(colA, colB, t);
+          } else {
+            baseColor = colA;
+          }
+        }
+
+        // Warm muzzle flash bloom near barrel tip on shot impulse
+        if (u.recoil > 0.35) {
+          let flashAmt = (u.recoil - 0.35) / 0.65;
+          let d = length((in.uv - vec2<f32>(0.49, 0.60)) * vec2<f32>(1.78, 1.0));
+          let glow = exp(-d * d * 18.0) * flashAmt * 0.72;
+          baseColor += vec3<f32>(1.0, 0.74, 0.36) * glow;
+        }
+
+        if (u.mode == 1u) {
+          let prevIdx = select(0u, u.frameA - 2u, u.frameA >= 2u);
+          let nextIdx = min(u.frameCount - 1u, u.frameA + 2u);
+          let prevCol = sampleFlipbookFrame(prevIdx, uv).rgb * vec3<f32>(0.45, 0.95, 1.15);
+          let nextCol = sampleFlipbookFrame(nextIdx, uv).rgb * vec3<f32>(1.15, 0.80, 0.42);
+          baseColor = baseColor * 0.56 + prevCol * 0.22 + nextCol * 0.22;
+        }
+
+        return vec4<f32>(baseColor, 1.0);
+      }
+    `;
+
+    // Synthesized short gunshot / dry-click SFX using WebAudio (only plays if Audio is enabled)
+    let audioCtx = null;
+    function playSynthSfx(type) {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        audioCtx = new AC();
+      }
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const now = audioCtx.currentTime;
+
+      if (type === 'shot') {
+        // Short punchy rifle crack + low thump
+        const dur = 0.14;
+        const buf = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * dur), audioCtx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < data.length; i++) {
+          const t = i / data.length;
+          data[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, 3.2);
+        }
+        const noise = audioCtx.createBufferSource();
+        noise.buffer = buf;
+
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(1400, now);
+        filter.frequency.exponentialRampToValueAtTime(280, now + dur);
+        filter.Q.value = 0.8;
+
+        const gain = audioCtx.createGain();
+        gain.gain.setValueAtTime(0.35, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+        noise.connect(filter).connect(gain).connect(audioCtx.destination);
+        noise.start(now);
+
+        const osc = audioCtx.createOscillator();
+        const og = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(150, now);
+        osc.frequency.exponentialRampToValueAtTime(42, now + 0.08);
+        og.gain.setValueAtTime(0.28, now);
+        og.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+        osc.connect(og).connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.09);
+      } else if (type === 'dry') {
+        const osc = audioCtx.createOscillator();
+        const og = audioCtx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(2200, now);
+        osc.frequency.exponentialRampToValueAtTime(600, now + 0.025);
+        og.gain.setValueAtTime(0.12, now);
+        og.gain.exponentialRampToValueAtTime(0.001, now + 0.025);
+        osc.connect(og).connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.03);
+      }
+    }
+
+    async function main() {
+      const [manifestRes, clipsRes] = await Promise.all([
+        fetch('manifest.json'),
+        fetch('clips.json'),
+      ]);
+      if (!manifestRes.ok || !clipsRes.ok) {
+        showError('Assets missing', 'Could not load manifest.json or clips.json.');
+        return;
+      }
+      const manifest = await manifestRes.json();
+      const clipConfig = await clipsRes.json();
+      const clips = clipConfig.clips;
+      const clipById = Object.fromEntries(clips.map((c) => [c.id, c]));
+
+      if (!navigator.gpu) {
+        showError(
+          'WebGPU not supported',
+          'This browser does not expose navigator.gpu. Open this URL in Chrome, Edge, or Safari with WebGPU enabled over HTTPS.'
+        );
+        return;
+      }
+
+      const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+      if (!adapter) {
+        showError('No WebGPU adapter', 'navigator.gpu.requestAdapter() returned null.');
+        return;
+      }
+      const device = await adapter.requestDevice();
+      device.lost.then((info) => showError('WebGPU device lost', info.message || 'GPU device lost.'));
+
+      const ctx = canvas.getContext('webgpu');
+      const presentationFormat = navigator.gpu.getPreferredCanvasFormat();
+      ctx.configure({ device, format: presentationFormat, alphaMode: 'opaque' });
+
+      const { cols, rows, framesPerPage, pageWidth, pageHeight, pageCount, pattern, pad } = manifest.atlas;
+      const frameCount = manifest.frameCount;
+      const fps = manifest.fps;
+
+      let texW = pageWidth;
+      let texH = pageHeight;
+      let downscaled = false;
+
+      async function createFlipbookTexture(w, h) {
+        device.pushErrorScope('out-of-memory');
+        device.pushErrorScope('validation');
+        const tex = device.createTexture({
+          label: 'flipbook-atlas-array',
+          size: [w, h, pageCount],
+          format: 'rgba8unorm',
+          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+        });
+        const valErr = await device.popErrorScope();
+        const oomErr = await device.popErrorScope();
+        if (valErr || oomErr) {
+          tex.destroy();
+          return null;
+        }
+        return tex;
+      }
+
+      let flipbookTex = await createFlipbookTexture(texW, texH);
+      if (!flipbookTex) {
+        texW = Math.floor(pageWidth / 2);
+        texH = Math.floor(pageHeight / 2);
+        downscaled = true;
+        flipbookTex = await createFlipbookTexture(texW, texH);
+      }
+      if (!flipbookTex) {
+        showError('GPU memory allocation failed', 'Unable to allocate WebGPU texture_2d_array.');
+        return;
+      }
+
+      const detailTex = device.createTexture({
+        label: 'paused-1080p-detail',
+        size: [manifest.frames.width, manifest.frames.height, 1],
+        format: 'rgba8unorm',
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+      });
+
+      const uniformBuffer = device.createBuffer({
+        size: 48,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      const uniformArrayBuffer = new ArrayBuffer(48);
+      const uniformU32 = new Uint32Array(uniformArrayBuffer);
+      const uniformF32 = new Float32Array(uniformArrayBuffer);
+
+      const sampler = device.createSampler({
+        magFilter: 'linear',
+        minFilter: 'linear',
+        addressModeU: 'clamp-to-edge',
+        addressModeV: 'clamp-to-edge',
+      });
+
+      const shaderModule = device.createShaderModule({ code: WGSL });
+      const pipeline = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module: shaderModule, entryPoint: 'vsMain' },
+        fragment: {
+          module: shaderModule,
+          entryPoint: 'fsMain',
+          targets: [{ format: presentationFormat }],
+        },
+        primitive: { topology: 'triangle-list' },
+      });
+
+      const bindGroup = device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: uniformBuffer } },
+          { binding: 1, resource: sampler },
+          { binding: 2, resource: flipbookTex.createView({ dimension: '2d-array' }) },
+          { binding: 3, resource: detailTex.createView({ dimension: '2d' }) },
+        ],
+      });
+
+      const vramMiB = Math.round((texW * texH * 4 * pageCount) / (1024 * 1024));
+      atlasInfo.textContent = `${pageCount}× ${texW}×${texH} · ${vramMiB} MiB`;
+
+      // Build atlas progress segments on scrubber
+      const pageSegs = [];
+      for (let p = 0; p < pageCount; p++) {
+        const seg = document.createElement('div');
+        seg.className = 'atlas-seg';
+        atlasPagesBar.appendChild(seg);
+        pageSegs.push(seg);
+      }
+
+      // Build timeline clip slice bands (visible in Timeline mode)
+      const sliceBands = [];
+      for (const c of clips) {
+        if (c.id === 'holster') continue; // Derived reverse slice of first_raise
+        const band = document.createElement('div');
+        band.className = 'slice-band';
+        band.dataset.clipId = c.id;
+        band.style.left = `${(c.start / (frameCount - 1)) * 100}%`;
+        band.style.width = `${Math.max(0.4, ((c.end - c.start) / (frameCount - 1)) * 100)}%`;
+        band.style.background = c.color;
+        sliceOverlay.appendChild(band);
+        sliceBands.push(band);
+      }
+
+      // Build clip list in sidebar
+      const clipEls = new Map();
+      for (const c of clips) {
+        const len = c.end - c.start + 1;
+        const item = document.createElement('div');
+        item.className = 'clip-item';
+        item.dataset.clipId = c.id;
+        item.innerHTML = `
+          <span class="clip-dot" style="background:${c.color}"></span>
+          <span class="clip-title">${c.name}</span>
+          <span class="clip-range">${c.start}–${c.end} (${(len / fps).toFixed(1)}s)</span>
+        `;
+        item.addEventListener('click', () => {
+          if (app.viewMode === 'fsm') {
+            fsm.playClipDirect(c.id);
+          } else {
+            app.timelineClipId = c.id;
+            app.rawFrameFloat = c.reverse ? c.end : c.start;
+            app.rawFrame = Math.floor(app.rawFrameFloat);
+            setPlaying(true);
+            renderClipSelection();
+          }
+        });
+        clipListEl.appendChild(item);
+        clipEls.set(c.id, item);
+      }
+
+      // Canvas resize observer
+      function resizeCanvas() {
+        const rect = canvasWrap.getBoundingClientRect();
+        const aspect = 16 / 9;
+        let cssW = rect.width;
+        let cssH = cssW / aspect;
+        if (cssH > rect.height) {
+          cssH = rect.height;
+          cssW = cssH * aspect;
+        }
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.style.width = `${Math.floor(cssW)}px`;
+        canvas.style.height = `${Math.floor(cssH)}px`;
+        canvas.width = Math.max(1, Math.floor(cssW * dpr));
+        canvas.height = Math.max(1, Math.floor(cssH * dpr));
+      }
+      new ResizeObserver(resizeCanvas).observe(canvasWrap);
+      resizeCanvas();
+
+      // Priority-aware progressive atlas loader
+      const loadedPages = new Uint8Array(pageCount);
+      const pageState = new Uint8Array(pageCount);
+      const priorityQueue = [];
+      let loadedCount = 0;
+      let activeFetches = 0;
+      const MAX_CONCURRENCY = 6;
+
+      function prioritizePage(p) {
+        if (p < 0 || p >= pageCount || pageState[p] !== 0) return;
+        const idx = priorityQueue.indexOf(p);
+        if (idx !== -1) priorityQueue.splice(idx, 1);
+        priorityQueue.unshift(p);
+        pumpLoader();
+      }
+
+      function prioritizeClip(clip) {
+        const pStart = Math.floor(clip.start / framesPerPage);
+        const pEnd = Math.floor(clip.end / framesPerPage);
+        for (let p = pEnd; p >= pStart; p--) prioritizePage(p);
+      }
+
+      function nextPendingPage() {
+        while (priorityQueue.length > 0) {
+          const p = priorityQueue.shift();
+          if (pageState[p] === 0) return p;
+        }
+        for (let p = 0; p < pageCount; p++) {
+          if (pageState[p] === 0) return p;
+        }
+        return -1;
+      }
+
+      function pumpLoader() {
+        while (activeFetches < MAX_CONCURRENCY) {
+          const p = nextPendingPage();
+          if (p === -1) break;
+          pageState[p] = 1;
+          activeFetches++;
+          loadAtlasPage(p).finally(() => {
+            activeFetches--;
+            pumpLoader();
+          });
+        }
+      }
+
+      // App state
+      const app = {
+        viewMode: 'fsm', // 'fsm' | 'timeline'
+        playing: false,
+        startedAutoPlay: false,
+        speed: 1,
+        onion: false,
+        atlasView: false,
+        detailEnabled: true,
+        detailLoadedFrame: -1,
+        audioEnabled: false,
+        rawFrameFloat: 0,
+        rawFrame: 0,
+        timelineClipId: null,
+      };
+
+      // Audio element for clip foley
+      const audio = new Audio(manifest.audio);
+      audio.preload = 'auto';
+
+      function syncClipAudio(sourceFrame, isForward, forceSeek = false) {
+        if (!app.audioEnabled) {
+          if (!audio.paused) audio.pause();
+          return;
+        }
+        const activeClip = app.viewMode === 'fsm' ? fsm.clip : null;
+        const isSilentIdle = activeClip && (activeClip.id === 'idle' || activeClip.id === 'holstered');
+        const ok = app.playing && isForward && !isSilentIdle && app.speed >= 0.25 && app.speed <= 2;
+        if (!ok) {
+          if (!audio.paused) audio.pause();
+          return;
+        }
+        const targetTime = sourceFrame / fps;
+        if (audio.playbackRate !== app.speed) audio.playbackRate = app.speed;
+        if (forceSeek || Math.abs(audio.currentTime - targetTime) > 0.14) {
+          audio.currentTime = Math.max(0, Math.min(manifest.duration, targetTime));
+        }
+        if (audio.paused) audio.play().catch(() => {});
+      }
+
+      // Toast helper
+      let toastTimer = null;
+      function showEventToast(label) {
+        eventToast.textContent = label;
+        eventToast.classList.add('show');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => eventToast.classList.remove('show'), 750);
+      }
+
+      // Animation State Machine
+      const MAG_SIZE = clipConfig.magSize || 30;
+      const fsm = {
+        state: 'EQUIP',
+        clip: clipById.first_raise,
+        frameFloat: clipById.first_raise.start,
+        dir: 1,
+        ammo: MAG_SIZE,
+        fastHands: false,
+        blendDuration: clipConfig.defaultBlendFrames || 7,
+        // GPU cross-fade state
+        prevFrame: clipById.holstered.end,
+        blendElapsed: 999,
+        // Fired events tracker per clip run
+        firedEvents: new Set(),
+        // Firing impulse & auto-fire cooldown
+        recoil: 0,
+        fireCooldown: 0,
+        triggerHeld: false,
+        lastEdgeId: null,
+
+        stateForClip(clipId) {
+          if (clipId === 'holstered') return 'HOLSTERED';
+          if (clipId === 'first_raise') return 'EQUIP';
+          if (clipId === 'holster') return 'HOLSTER';
+          if (clipId === 'idle') return 'IDLE';
+          if (clipId.startsWith('reload_')) return 'RELOAD';
+          if (clipId.startsWith('inspect_')) return 'INSPECT';
+          return 'IDLE';
+        },
+
+        transition(nextState, clipId, reason = '') {
+          const nextClip = clipById[clipId];
+          if (!nextClip) return;
+
+          const oldState = this.state;
+          this.prevFrame = Math.max(0, Math.min(frameCount - 1, Math.floor(this.frameFloat)));
+          this.blendElapsed = this.blendDuration > 0 ? 0 : 999;
+
+          this.state = nextState;
+          this.clip = nextClip;
+          this.dir = nextClip.reverse ? -1 : 1;
+          this.frameFloat = nextClip.reverse ? nextClip.end : nextClip.start;
+          this.firedEvents.clear();
+
+          prioritizeClip(nextClip);
+          this.highlightGraph(oldState, nextState, reason);
+          this.renderEventMarkers();
+          this.updateHUD();
+          renderClipSelection();
+          syncClipAudio(this.frameFloat, this.dir > 0, true);
+        },
+
+        playClipDirect(clipId) {
+          const nextState = this.stateForClip(clipId);
+          this.transition(nextState, clipId, 'direct');
+          if (!app.playing) setPlaying(true);
+        },
+
+        fireOnce() {
+          if (this.state === 'HOLSTERED' || this.state === 'HOLSTER' || this.state === 'EQUIP') {
+            return;
+          }
+          // Interrupt inspect or reload-cancel (if we have ammo)
+          if (this.state === 'INSPECT') {
+            this.transition('IDLE', 'idle', 'cancel');
+          } else if (this.state === 'RELOAD') {
+            if (this.ammo > 0) {
+              this.transition('IDLE', 'idle', 'reload-cancel');
+              showEventToast('Reload Cancel');
+            } else {
+              if (app.audioEnabled) playSynthSfx('dry');
+              showEventToast('Empty');
+              return;
+            }
+          }
+
+          if (this.ammo <= 0) {
+            if (app.audioEnabled) playSynthSfx('dry');
+            showEventToast('Click — Empty (Press R)');
+            return;
+          }
+
+          this.ammo = Math.max(0, this.ammo - 1);
+          this.recoil = 1.0;
+          this.fireCooldown = 0.085; // ~705 RPM
+          if (app.audioEnabled) playSynthSfx('shot');
+          this.updateHUD();
+        },
+
+        triggerReload() {
+          if (this.state === 'HOLSTERED' || this.state === 'HOLSTER' || this.state === 'EQUIP') return;
+          if (this.state === 'RELOAD') return;
+          const isEmpty = this.ammo === 0;
+          const clipId = isEmpty
+            ? (this.fastHands ? 'reload_empty_fast' : 'reload_empty')
+            : (this.fastHands ? 'reload_tactical_fast' : 'reload_tactical');
+          this.transition('RELOAD', clipId, isEmpty ? 'empty' : 'tactical');
+          if (!app.playing) setPlaying(true);
+        },
+
+        triggerInspect() {
+          if (this.state === 'HOLSTERED' || this.state === 'HOLSTER' || this.state === 'EQUIP') return;
+          if (this.state === 'RELOAD') return;
+          const clipId = this.ammo === 0 ? 'inspect_empty' : 'inspect_loaded';
+          this.transition('INSPECT', clipId, this.ammo === 0 ? 'empty' : 'loaded');
+          if (!app.playing) setPlaying(true);
+        },
+
+        triggerHolsterToggle() {
+          if (this.state === 'HOLSTERED') {
+            this.transition('EQUIP', 'first_raise', 'equip');
+          } else if (this.state !== 'HOLSTER') {
+            this.transition('HOLSTER', 'holster', 'holster');
+          }
+          if (!app.playing) setPlaying(true);
+        },
+
+        step(dt) {
+          // Decay firing recoil impulse
+          if (this.recoil > 0) {
+            this.recoil = Math.max(0, this.recoil - dt * 11.5);
+          }
+          if (this.fireCooldown > 0) {
+            this.fireCooldown = Math.max(0, this.fireCooldown - dt);
+          }
+          if (this.triggerHeld && this.fireCooldown <= 0 && app.viewMode === 'fsm' && app.playing) {
+            if (this.ammo > 0) {
+              this.fireOnce();
+            } else {
+              this.triggerHeld = false;
+            }
+          }
+
+          // Advance GPU cross-fade
+          if (this.blendElapsed < this.blendDuration) {
+            this.blendElapsed += dt * fps * app.speed;
+          }
+
+          const c = this.clip;
+          const curFrame = Math.floor(this.frameFloat);
+          const curPage = Math.floor(curFrame / framesPerPage);
+          if (!loadedPages[curPage]) {
+            prioritizePage(curPage);
+            return;
+          }
+
+          const prevF = this.frameFloat;
+          const nextF = prevF + dt * fps * app.speed * this.dir;
+
+          // Check animation events crossed during this step
+          if (c.events && c.events.length > 0 && this.dir > 0) {
+            for (const ev of c.events) {
+              if (!this.firedEvents.has(ev.frame) && prevF <= ev.frame && nextF >= ev.frame) {
+                this.firedEvents.add(ev.frame);
+                if (ev.type === 'ammo_refill') {
+                  this.ammo = MAG_SIZE;
+                  this.updateHUD();
+                  showEventToast(`${ev.label} · ${MAG_SIZE}/${MAG_SIZE}`);
+                } else {
+                  showEventToast(ev.label);
+                }
+              }
+            }
+          }
+
+          // Handle clip bounds & automatic exit transitions
+          if (c.loop === 'pingpong') {
+            if (nextF >= c.end) {
+              this.frameFloat = c.end;
+              this.dir = -1;
+            } else if (nextF <= c.start) {
+              this.frameFloat = c.start;
+              this.dir = 1;
+            } else {
+              this.frameFloat = nextF;
+            }
+          } else {
+            // 'once' clip
+            if (this.dir > 0 && nextF >= c.end) {
+              this.onClipComplete();
+            } else if (this.dir < 0 && nextF <= c.start) {
+              this.onClipComplete();
+            } else {
+              this.frameFloat = nextF;
+            }
+          }
+
+          syncClipAudio(this.frameFloat, this.dir > 0, false);
+        },
+
+        onClipComplete() {
+          if (this.state === 'EQUIP' || this.state === 'RELOAD' || this.state === 'INSPECT') {
+            this.transition('IDLE', 'idle', 'done');
+          } else if (this.state === 'HOLSTER') {
+            this.transition('HOLSTERED', 'holstered', 'done');
+          } else {
+            this.frameFloat = this.clip.start;
+          }
+        },
+
+        getBlendAlpha() {
+          if (this.blendDuration <= 0 || this.blendElapsed >= this.blendDuration) return 0;
+          return 1 - (this.blendElapsed / this.blendDuration);
+        },
+
+        renderEventMarkers() {
+          eventMarkers.innerHTML = '';
+          if (app.viewMode !== 'fsm') return;
+          const c = this.clip;
+          const span = Math.max(1, c.end - c.start);
+          for (const ev of (c.events || [])) {
+            const pct = ((ev.frame - c.start) / span) * 100;
+            const el = document.createElement('div');
+            el.className = `ev-tick ${ev.type}`;
+            el.style.left = `${pct}%`;
+            el.title = `${ev.label} (F${ev.frame})`;
+            eventMarkers.appendChild(el);
+          }
+        },
+
+        highlightGraph(fromState, toState) {
+          const displayNode = toState === 'HOLSTER' ? 'HOLSTERED' : toState;
+          for (const node of document.querySelectorAll('.fsm-node')) {
+            node.classList.toggle('active', node.dataset.node === displayNode);
+          }
+          for (const edge of document.querySelectorAll('.fsm-edge')) {
+            edge.classList.remove('lit');
+            edge.setAttribute('marker-end', 'url(#arrow)');
+          }
+          const edgeEl = $(`edge-${fromState}-${toState}`);
+          if (edgeEl) {
+            edgeEl.classList.add('lit');
+            edgeEl.setAttribute('marker-end', 'url(#arrow-lit)');
+          }
+          transitionLabel.textContent = fromState === toState ? toState : `${fromState} → ${toState}`;
+        },
+
+        updateHUD() {
+          hudSwatch.style.background = this.clip.color;
+          hudState.textContent = this.state;
+          hudClip.textContent = this.clip.id;
+
+          ammoCurEl.textContent = String(this.ammo);
+          ammoMaxEl.textContent = String(MAG_SIZE);
+          ammoCurEl.classList.toggle('empty', this.ammo === 0);
+          ammoCurEl.classList.toggle('low', this.ammo > 0 && this.ammo <= 8);
+
+          const isEmpty = this.ammo === 0;
+          nodeReloadSub.textContent = isEmpty
+            ? (this.fastHands ? 'fast empty' : 'empty')
+            : (this.fastHands ? 'fast tac' : 'tactical');
+          nodeInspectSub.textContent = isEmpty ? 'empty' : 'loaded';
+          bbSummary.textContent = `${this.ammo}/${MAG_SIZE} · ${this.fastHands ? 'Fast' : 'Std'}`;
+
+          $('actHolster').firstElementChild.textContent =
+            this.state === 'HOLSTERED' ? 'Equip' : 'Holster';
+        },
+      };
+
+      function renderClipSelection() {
+        const activeId = app.viewMode === 'fsm' ? fsm.clip.id : app.timelineClipId;
+        for (const [id, el] of clipEls.entries()) {
+          el.classList.toggle('active', id === activeId);
+        }
+        for (const b of sliceBands) {
+          b.classList.toggle('active', b.dataset.clipId === activeId);
+        }
+      }
+
+      async function loadAtlasPage(pageIndex) {
+        const idxStr = String(pageIndex).padStart(pad, '0');
+        const url = pattern.replace('{index}', idxStr);
+        try {
+          const res = await fetch(url);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const blob = await res.blob();
+          const bitmap = downscaled
+            ? await createImageBitmap(blob, { resizeWidth: texW, resizeHeight: texH, resizeQuality: 'high' })
+            : await createImageBitmap(blob);
+
+          device.queue.copyExternalImageToTexture(
+            { source: bitmap },
+            { texture: flipbookTex, origin: [0, 0, pageIndex] },
+            [texW, texH]
+          );
+          bitmap.close();
+
+          pageState[pageIndex] = 2;
+          loadedPages[pageIndex] = 1;
+          loadedCount++;
+          pageSegs[pageIndex].classList.add('loaded');
+
+          if (loadedCount === pageCount) {
+            statusDot.classList.add('ready');
+            gpuStatus.textContent = `WebGPU · ${frameCount}f resident`;
+          } else {
+            gpuStatus.textContent = `Uploading GPU atlases ${loadedCount}/${pageCount}…`;
+          }
+
+          if (!app.startedAutoPlay && pageIndex === 0) {
+            app.startedAutoPlay = true;
+            fsm.transition('EQUIP', 'first_raise', 'boot');
+            setPlaying(true);
+          }
+        } catch (err) {
+          pageState[pageIndex] = 0;
+          console.error(`Atlas page ${pageIndex} failed:`, err);
+        }
+      }
+
+      // On-demand 1080p paused-frame upload
+      let detailTimer = null;
+      let detailAbort = null;
+
+      function currentSourceFrame() {
+        return app.viewMode === 'fsm'
+          ? Math.max(0, Math.min(frameCount - 1, Math.floor(fsm.frameFloat)))
+          : app.rawFrame;
+      }
+
+      function scheduleDetailLoad() {
+        if (detailTimer) clearTimeout(detailTimer);
+        if (detailAbort) { detailAbort.abort(); detailAbort = null; }
+        if (app.playing || !app.detailEnabled || app.atlasView) return;
+        const targetFrame = currentSourceFrame();
+        if (app.detailLoadedFrame === targetFrame) return;
+
+        detailTimer = setTimeout(async () => {
+          if (app.playing || currentSourceFrame() !== targetFrame || !app.detailEnabled) return;
+          const ac = new AbortController();
+          detailAbort = ac;
+          const idxStr = String(targetFrame).padStart(manifest.frames.pad, '0');
+          const url = manifest.frames.pattern.replace('{index}', idxStr);
+          try {
+            const res = await fetch(url, { signal: ac.signal });
+            if (!res.ok) return;
+            const blob = await res.blob();
+            if (ac.signal.aborted) return;
+            const bitmap = await createImageBitmap(blob);
+            if (ac.signal.aborted || app.playing || currentSourceFrame() !== targetFrame) {
+              bitmap.close();
+              return;
+            }
+            device.queue.copyExternalImageToTexture(
+              { source: bitmap },
+              { texture: detailTex, origin: [0, 0, 0] },
+              [manifest.frames.width, manifest.frames.height]
+            );
+            bitmap.close();
+            app.detailLoadedFrame = targetFrame;
+          } catch {}
+        }, 70);
+      }
+
+      function setPlaying(next) {
+        app.playing = next;
+        btnPlay.textContent = next ? 'Pause' : 'Play';
+        if (next) {
+          if (detailTimer) clearTimeout(detailTimer);
+          if (detailAbort) detailAbort.abort();
+          syncClipAudio(currentSourceFrame(), app.viewMode === 'fsm' ? fsm.dir > 0 : true, true);
+        } else {
+          if (!audio.paused) audio.pause();
+          scheduleDetailLoad();
+        }
+      }
+
+      function setViewMode(mode) {
+        app.viewMode = mode;
+        const isTimeline = mode === 'timeline';
+        appRoot.classList.toggle('timeline-mode', isTimeline);
+        workspace.classList.toggle('timeline-only', isTimeline);
+        $('fsmGraphSection').style.display = isTimeline ? 'none' : 'flex';
+        $('blackboardSection').style.display = isTimeline ? 'none' : 'flex';
+        sliceOverlay.style.display = isTimeline ? 'block' : 'none';
+        atlasPagesBar.style.display = isTimeline ? 'grid' : 'none';
+
+        for (const b of $('modeTabs').querySelectorAll('button')) {
+          b.classList.toggle('active', b.dataset.mode === mode);
+        }
+
+        if (isTimeline) {
+          app.rawFrameFloat = fsm.frameFloat;
+          app.rawFrame = Math.floor(app.rawFrameFloat);
+          app.timelineClipId = fsm.clip.id;
+          eventMarkers.innerHTML = '';
+        } else {
+          fsm.renderEventMarkers();
+        }
+        renderClipSelection();
+      }
+
+      function stepFrame(delta) {
+        setPlaying(false);
+        if (app.viewMode === 'fsm') {
+          const c = fsm.clip;
+          fsm.frameFloat = Math.max(c.start, Math.min(c.end, Math.floor(fsm.frameFloat) + delta));
+          fsm.blendElapsed = 999;
+          prioritizePage(Math.floor(fsm.frameFloat / framesPerPage));
+        } else {
+          app.rawFrame = (app.rawFrame + delta + frameCount) % frameCount;
+          app.rawFrameFloat = app.rawFrame;
+          prioritizePage(Math.floor(app.rawFrame / framesPerPage));
+        }
+        scheduleDetailLoad();
+      }
+
+      function setSpeed(s) {
+        app.speed = s;
+        for (const b of $('speedGroup').querySelectorAll('button')) {
+          b.classList.toggle('active', Number(b.dataset.speed) === s);
+        }
+        syncClipAudio(currentSourceFrame(), true, true);
+      }
+
+      // Wire UI
+      $('modeTabs').addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-mode]');
+        if (b) setViewMode(b.dataset.mode);
+      });
+
+      // Clickable SVG state nodes
+      for (const node of document.querySelectorAll('.fsm-node')) {
+        node.addEventListener('click', () => {
+          const target = node.dataset.node;
+          if (target === 'HOLSTERED') {
+            if (fsm.state !== 'HOLSTERED') fsm.transition('HOLSTER', 'holster', 'graph');
+          } else if (target === 'EQUIP') {
+            fsm.transition('EQUIP', 'first_raise', 'graph');
+          } else if (target === 'IDLE') {
+            fsm.transition('IDLE', 'idle', 'graph');
+          } else if (target === 'RELOAD') {
+            fsm.triggerReload();
+          } else if (target === 'INSPECT') {
+            fsm.triggerInspect();
+          }
+          if (!app.playing) setPlaying(true);
+        });
+      }
+
+      $('actFire').addEventListener('pointerdown', () => {
+        fsm.triggerHeld = true;
+        fsm.fireOnce();
+      });
+      window.addEventListener('pointerup', () => { fsm.triggerHeld = false; });
+
+      $('actReload').addEventListener('click', () => fsm.triggerReload());
+      $('actInspect').addEventListener('click', () => fsm.triggerInspect());
+      $('actHolster').addEventListener('click', () => fsm.triggerHolsterToggle());
+
+      $('btnAmmoEmpty').addEventListener('click', () => { fsm.ammo = 0; fsm.updateHUD(); });
+      $('btnAmmoHalf').addEventListener('click', () => { fsm.ammo = 15; fsm.updateHUD(); });
+      $('btnAmmoFull').addEventListener('click', () => { fsm.ammo = MAG_SIZE; fsm.updateHUD(); });
+
+      btnFastHands.addEventListener('click', () => {
+        fsm.fastHands = !fsm.fastHands;
+        btnFastHands.textContent = fsm.fastHands ? 'On (Fast)' : 'Off';
+        btnFastHands.classList.toggle('active', fsm.fastHands);
+        fsm.updateHUD();
+      });
+
+      blendSlider.addEventListener('input', () => {
+        fsm.blendDuration = Number(blendSlider.value);
+        blendVal.textContent = `${fsm.blendDuration}f`;
+      });
+
+      btnPlay.addEventListener('click', () => setPlaying(!app.playing));
+      btnPrev.addEventListener('click', () => stepFrame(-1));
+      btnNext.addEventListener('click', () => stepFrame(1));
+
+      $('speedGroup').addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-speed]');
+        if (b) setSpeed(Number(b.dataset.speed));
+      });
+
+      btnOnion.addEventListener('click', () => {
+        app.onion = !app.onion;
+        if (app.onion && app.atlasView) { app.atlasView = false; btnAtlas.classList.remove('active'); }
+        btnOnion.classList.toggle('active', app.onion);
+      });
+
+      btnAtlas.addEventListener('click', () => {
+        app.atlasView = !app.atlasView;
+        if (app.atlasView && app.onion) { app.onion = false; btnOnion.classList.remove('active'); }
+        btnAtlas.classList.toggle('active', app.atlasView);
+      });
+
+      btnDetail.addEventListener('click', () => {
+        app.detailEnabled = !app.detailEnabled;
+        btnDetail.classList.toggle('active', app.detailEnabled);
+        if (app.detailEnabled && !app.playing) scheduleDetailLoad();
+      });
+
+      btnAudio.addEventListener('click', () => {
+        app.audioEnabled = !app.audioEnabled;
+        btnAudio.classList.toggle('active', app.audioEnabled);
+        if (app.audioEnabled) {
+          syncClipAudio(currentSourceFrame(), true, true);
+        } else if (!audio.paused) {
+          audio.pause();
+        }
+      });
+
+      // Canvas interactions
+      canvas.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        if (app.atlasView) {
+          const rect = canvas.getBoundingClientRect();
+          const nx = Math.max(0, Math.min(0.9999, (e.clientX - rect.left) / rect.width));
+          const ny = Math.max(0, Math.min(0.9999, (e.clientY - rect.top) / rect.height));
+          const col = Math.floor(nx * cols);
+          const row = Math.floor(ny * rows);
+          const page = Math.floor(currentSourceFrame() / framesPerPage);
+          const target = page * framesPerPage + row * cols + col;
+          if (target < frameCount) {
+            setViewMode('timeline');
+            setPlaying(false);
+            app.rawFrame = target;
+            app.rawFrameFloat = target;
+            scheduleDetailLoad();
+          }
+          return;
+        }
+
+        if (app.viewMode === 'fsm') {
+          fsm.triggerHeld = true;
+          fsm.fireOnce();
+        } else {
+          setPlaying(!app.playing);
+        }
+      });
+
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const delta = Math.sign(e.deltaY || e.deltaX);
+        if (delta !== 0) stepFrame(delta);
+      }, { passive: false });
+
+      // Timeline / clip scrubber
+      let scrubbing = false;
+      let wasPlayingBeforeScrub = false;
+
+      function scrubFromClientX(clientX) {
+        const rect = scrubber.getBoundingClientRect();
+        const t = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+        if (app.viewMode === 'fsm') {
+          const c = fsm.clip;
+          fsm.frameFloat = c.start + t * (c.end - c.start);
+          fsm.blendElapsed = 999;
+          prioritizePage(Math.floor(fsm.frameFloat / framesPerPage));
+        } else {
+          app.rawFrame = Math.round(t * (frameCount - 1));
+          app.rawFrameFloat = app.rawFrame;
+          prioritizePage(Math.floor(app.rawFrame / framesPerPage));
+          // Highlight matching clip if inside one
+          const hit = clips.find((c) => c.id !== 'holster' && app.rawFrame >= c.start && app.rawFrame <= c.end);
+          app.timelineClipId = hit ? hit.id : null;
+          renderClipSelection();
+        }
+        scheduleDetailLoad();
+      }
+
+      scrubber.addEventListener('pointerdown', (e) => {
+        scrubbing = true;
+        wasPlayingBeforeScrub = app.playing;
+        scrubber.setPointerCapture(e.pointerId);
+        if (app.playing) setPlaying(false);
+        scrubFromClientX(e.clientX);
+      });
+      scrubber.addEventListener('pointermove', (e) => { if (scrubbing) scrubFromClientX(e.clientX); });
+      scrubber.addEventListener('pointerup', (e) => {
+        if (!scrubbing) return;
+        scrubbing = false;
+        scrubber.releasePointerCapture(e.pointerId);
+        if (wasPlayingBeforeScrub) setPlaying(true);
+      });
+
+      // Keyboard controls
+      window.addEventListener('keydown', (e) => {
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+        const k = e.key.toLowerCase();
+        if (e.code === 'Space') {
+          e.preventDefault();
+          setPlaying(!app.playing);
+        } else if (e.key === 'ArrowLeft' || e.key === ',') {
+          e.preventDefault();
+          stepFrame(e.shiftKey ? -10 : -1);
+        } else if (e.key === 'ArrowRight' || e.key === '.') {
+          e.preventDefault();
+          stepFrame(e.shiftKey ? 10 : 1);
+        } else if (k === 'f' && app.viewMode === 'fsm') {
+          if (!e.repeat) fsm.fireOnce();
+        } else if (k === 'r') {
+          if (app.viewMode !== 'fsm') setViewMode('fsm');
+          fsm.triggerReload();
+        } else if (k === 'i') {
+          if (app.viewMode !== 'fsm') setViewMode('fsm');
+          fsm.triggerInspect();
+        } else if (k === 'q' || k === '1') {
+          if (app.viewMode !== 'fsm') setViewMode('fsm');
+          fsm.triggerHolsterToggle();
+        } else if (k === 'g') {
+          btnOnion.click();
+        } else if (k === 'a') {
+          btnAtlas.click();
+        } else if (k === 'h') {
+          btnDetail.click();
+        } else if (k === 'm') {
+          btnAudio.click();
+        }
+      });
+
+      // Initial visual setup & start progressive GPU upload
+      setViewMode('fsm');
+      fsm.updateHUD();
+      fsm.highlightGraph('HOLSTERED', 'EQUIP');
+      fsm.renderEventMarkers();
+      prioritizeClip(clipById.first_raise);
+      prioritizeClip(clipById.idle);
+      pumpLoader();
+
+      // Main 60fps WebGPU render loop
+      let lastTs = performance.now();
+
+      function tick(ts) {
+        const dt = Math.min(0.1, (ts - lastTs) / 1000);
+        lastTs = ts;
+
+        let frameA = 0;
+        let frameB = 0;
+        let blendAlpha = 0;
+        let recoil = 0;
+
+        if (app.viewMode === 'fsm') {
+          if (app.playing) fsm.step(dt);
+          frameA = Math.max(0, Math.min(frameCount - 1, Math.floor(fsm.frameFloat)));
+          frameB = fsm.prevFrame;
+          blendAlpha = fsm.getBlendAlpha();
+          recoil = fsm.recoil;
+        } else {
+          if (app.playing) {
+            const activeClip = app.timelineClipId ? clipById[app.timelineClipId] : null;
+            const minF = activeClip ? activeClip.start : 0;
+            const maxF = activeClip ? activeClip.end : frameCount - 1;
+            const nextF = app.rawFrameFloat + dt * fps * app.speed;
+            const nextPage = Math.floor(Math.max(0, Math.min(frameCount - 1, nextF)) / framesPerPage);
+            if (loadedPages[nextPage]) {
+              app.rawFrameFloat = nextF > maxF ? minF : nextF;
+              app.rawFrame = Math.floor(app.rawFrameFloat);
+            } else {
+              prioritizePage(nextPage);
+            }
+            syncClipAudio(app.rawFrameFloat, true, false);
+          }
+          frameA = app.rawFrame;
+        }
+
+        const mode = app.atlasView ? 2 : (app.onion ? 1 : 0);
+        const useDetail =
+          !app.playing &&
+          app.detailEnabled &&
+          !app.atlasView &&
+          blendAlpha < 0.001 &&
+          app.detailLoadedFrame === frameA
+            ? 1
+            : 0;
+
+        uniformU32[0] = frameA;
+        uniformU32[1] = frameB;
+        uniformU32[2] = frameCount;
+        uniformU32[3] = cols;
+        uniformU32[4] = rows;
+        uniformU32[5] = framesPerPage;
+        uniformF32[6] = texW;
+        uniformF32[7] = texH;
+        uniformF32[8] = blendAlpha;
+        uniformF32[9] = recoil;
+        uniformU32[10] = mode;
+        uniformU32[11] = useDetail;
+        device.queue.writeBuffer(uniformBuffer, 0, uniformArrayBuffer);
+
+        const encoder = device.createCommandEncoder();
+        const pass = encoder.beginRenderPass({
+          colorAttachments: [{
+            view: ctx.getCurrentTexture().createView(),
+            clearValue: { r: 0.02, g: 0.024, b: 0.03, a: 1 },
+            loadOp: 'clear',
+            storeOp: 'store',
+          }],
+        });
+        pass.setPipeline(pipeline);
+        pass.setBindGroup(0, bindGroup);
+        pass.draw(3);
+        pass.end();
+        device.queue.submit([encoder.finish()]);
+
+        // Update scrubber & readout
+        if (app.viewMode === 'fsm') {
+          const c = fsm.clip;
+          const span = Math.max(1, c.end - c.start);
+          const pct = Math.max(0, Math.min(100, ((frameA - c.start) / span) * 100));
+          progressFill.style.width = `${pct}%`;
+          playhead.style.left = `${pct}%`;
+
+          const localF = frameA - c.start + 1;
+          const totalF = c.end - c.start + 1;
+          const sec = (localF / fps).toFixed(2).padStart(4, '0');
+          const tag = useDetail ? 'HD' : (blendAlpha > 0.01 ? 'BLND' : `F${String(frameA).padStart(4, '0')}`);
+          readout.innerHTML = `${String(localF).padStart(3, '0')}<span class="dim">/${String(totalF).padStart(3, '0')}</span> · ${sec}s · <span class="dim">${tag}</span>`;
+        } else {
+          const pct = (frameA / (frameCount - 1)) * 100;
+          progressFill.style.width = `${pct}%`;
+          playhead.style.left = `${pct}%`;
+
+          const sec = (frameA / fps).toFixed(2).padStart(5, '0');
+          const page = Math.floor(frameA / framesPerPage);
+          const local = frameA % framesPerPage;
+          const tag = useDetail ? 'HD' : `P${String(page).padStart(2, '0')}[${local % cols},${Math.floor(local / cols)}]`;
+          readout.innerHTML = `${String(frameA + 1).padStart(4, '0')}<span class="dim">/${frameCount}</span> · ${sec}s · <span class="dim">${tag}</span>`;
+        }
+
+        requestAnimationFrame(tick);
+      }
+
+      requestAnimationFrame(tick);
+    }
+
+    main().catch((err) => showError('Startup error', String(err?.message || err)));
+  </script>
+</body>
+</html>

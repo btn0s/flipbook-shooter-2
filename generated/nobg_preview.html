@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <style>
+    body { margin: 0; font-family: var(--font-sans, system-ui, sans-serif); }
+    .stage {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border-radius: var(--radius, 8px);
+      overflow: hidden;
+      background-color: #1c1f26;
+      background-image:
+        linear-gradient(45deg, #272b34 25%, transparent 25%),
+        linear-gradient(-45deg, #272b34 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #272b34 75%),
+        linear-gradient(-45deg, transparent 75%, #272b34 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+    }
+    .stage.bg-dark { background: #0c0e12; }
+    .stage.bg-light { background: #e8ecf1; }
+    .stage.bg-sky { background: linear-gradient(180deg, #5d87b8 0%, #c8d9ea 55%, #8b7b63 56%, #594f40 100%); }
+    .stage img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .bar {
+      margin-top: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-family: var(--font-mono, monospace);
+      font-size: 11px;
+      color: var(--muted-foreground, #8b92a1);
+    }
+    .swatches {
+      display: inline-flex;
+      gap: 4px;
+    }
+    button {
+      appearance: none;
+      border: 1px solid var(--border, rgba(255,255,255,0.12));
+      background: var(--secondary, rgba(255,255,255,0.06));
+      color: var(--foreground, #eceef2);
+      font-family: var(--font-mono, monospace);
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+    button.active {
+      border-color: var(--brand, #f0a848);
+      color: var(--brand, #f0a848);
+    }
+  </style>
+</head>
+<body>
+  <div class="stage" id="stage">
+    <img src="idle_nobg_v2.png" alt="M4 idle keyframe with transparent background" />
+  </div>
+  <div class="bar">
+    <span>generated/idle_nobg_v2.png · 1376 × 768 RGBA PNG</span>
+    <div class="swatches" id="swatches">
+      <button data-bg="" class="active">Checker</button>
+      <button data-bg="bg-dark">Dark</button>
+      <button data-bg="bg-light">Light</button>
+      <button data-bg="bg-sky">Sky</button>
+    </div>
+  </div>
+  <script>
+    const stage = document.getElementById('stage');
+    const swatches = document.getElementById('swatches');
+    swatches.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      stage.className = 'stage ' + b.dataset.bg;
+      for (const btn of swatches.querySelectorAll('button')) {
+        btn.classList.toggle('active', btn === b);
+      }
+    });
+  </script>
+</body>
+</html>

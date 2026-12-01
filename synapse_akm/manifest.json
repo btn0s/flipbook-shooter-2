@@ -1,0 +1,213 @@
+{
+  "weapon": "akm",
+  "label": "AKM 7.62",
+  "category": "rifle",
+  "armed": true,
+  "flashStyle": "rifle",
+  "source": "/Users/btnorris/dev/data/synapse-guns/v2/weapons_pack_vol2.blend",
+  "fps": 15,
+  "magSize": 30,
+  "fireRate": 0.105,
+  "sockets": {
+    "hip": {
+      "muzzleUV": [
+        0.5974,
+        0.5279
+      ],
+      "ejectUV": [
+        0.7583,
+        0.6354
+      ]
+    },
+    "ads": {
+      "muzzleUV": [
+        0.4998,
+        0.523
+      ],
+      "ejectUV": [
+        0.5538,
+        0.5893
+      ]
+    }
+  },
+  "frameCount": 71,
+  "cellWidth": 640,
+  "cellHeight": 360,
+  "cols": 6,
+  "rows": 6,
+  "framesPerPage": 36,
+  "pageWidth": 3840,
+  "pageHeight": 2160,
+  "pageCount": 2,
+  "pattern": "synapse_akm/atlas_{index}.png",
+  "pad": 2,
+  "clips": [
+    {
+      "id": "idle",
+      "name": "Idle (Hipfire)",
+      "start": 0,
+      "end": 0,
+      "loop": "hold",
+      "reverse": false,
+      "color": "#46c97d",
+      "events": []
+    },
+    {
+      "id": "ads_in",
+      "name": "ADS Transition",
+      "start": 1,
+      "end": 6,
+      "loop": "once",
+      "reverse": false,
+      "color": "#38bdf8",
+      "events": []
+    },
+    {
+      "id": "walk",
+      "name": "Walk (WASD)",
+      "start": 7,
+      "end": 14,
+      "loop": "loop",
+      "reverse": false,
+      "color": "#22d3ee",
+      "events": []
+    },
+    {
+      "id": "sprint",
+      "name": "Sprint (Shift)",
+      "start": 15,
+      "end": 22,
+      "loop": "loop",
+      "reverse": false,
+      "color": "#f59e0b",
+      "events": []
+    },
+    {
+      "id": "tac_sprint",
+      "name": "Tac-Sprint (1-Hand)",
+      "start": 23,
+      "end": 30,
+      "loop": "loop",
+      "reverse": false,
+      "color": "#ef4444",
+      "events": []
+    },
+    {
+      "id": "fire",
+      "name": "Fire (Hipfire)",
+      "start": 31,
+      "end": 33,
+      "loop": "once",
+      "reverse": false,
+      "color": "#fb923c",
+      "events": []
+    },
+    {
+      "id": "fire_ads",
+      "name": "Fire (ADS)",
+      "start": 34,
+      "end": 36,
+      "loop": "once",
+      "reverse": false,
+      "color": "#fb923c",
+      "events": []
+    },
+    {
+      "id": "reload",
+      "name": "Reload",
+      "start": 37,
+      "end": 52,
+      "loop": "once",
+      "reverse": false,
+      "color": "#eab308",
+      "events": [
+        {
+          "frame": 41,
+          "type": "mag_out",
+          "label": "Mag Out"
+        },
+        {
+          "frame": 47,
+          "type": "mag_in",
+          "label": "Mag Seat"
+        },
+        {
+          "frame": 50,
+          "type": "ammo_refill",
+          "label": "Bolt Slap"
+        }
+      ]
+    },
+    {
+      "id": "inspect_mag",
+      "name": "Inspect",
+      "start": 53,
+      "end": 64,
+      "loop": "once",
+      "reverse": false,
+      "color": "#c084fc",
+      "events": [
+        {
+          "frame": 55,
+          "type": "mag_out",
+          "label": "Mag Check"
+        },
+        {
+          "frame": 63,
+          "type": "mag_in",
+          "label": "Mag Reseated"
+        }
+      ]
+    },
+    {
+      "id": "equip",
+      "name": "Equip",
+      "start": 65,
+      "end": 70,
+      "loop": "once",
+      "reverse": false,
+      "color": "#a78bfa",
+      "events": []
+    },
+    {
+      "id": "ads_hold",
+      "name": "ADS Hold",
+      "start": 6,
+      "end": 6,
+      "loop": "hold",
+      "reverse": false,
+      "color": "#38bdf8",
+      "events": []
+    },
+    {
+      "id": "ads_out",
+      "name": "ADS Exit",
+      "start": 1,
+      "end": 6,
+      "loop": "once",
+      "reverse": true,
+      "color": "#38bdf8",
+      "events": []
+    },
+    {
+      "id": "holster",
+      "name": "Holster",
+      "start": 65,
+      "end": 70,
+      "loop": "once",
+      "reverse": true,
+      "color": "#94a3b8",
+      "events": []
+    },
+    {
+      "id": "holstered",
+      "name": "Holstered",
+      "start": -1,
+      "end": -1,
+      "loop": "hold",
+      "reverse": false,
+      "color": "#64748b",
+      "events": []
+    }
+  ]
+}

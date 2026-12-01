@@ -1,0 +1,35 @@
+{
+  "atlas": "vfx/vfx_atlas.png",
+  "width": 1024,
+  "height": 1024,
+  "cols": 4,
+  "rows": 4,
+  "tiles": {
+    "flash_rifle": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "flash_pistol": [
+      4,
+      5,
+      6,
+      7
+    ],
+    "smoke": [
+      8,
+      9,
+      10,
+      11
+    ],
+    "brass_rifle": [
+      12,
+      13
+    ],
+    "brass_pistol": [
+      14,
+      15
+    ]
+  }
+}

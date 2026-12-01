@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <style>
+    body { margin: 0; font-family: var(--font-sans, system-ui, sans-serif); }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    figure { margin: 0; }
+    img {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
+      border-radius: var(--radius, 8px);
+    }
+    figcaption {
+      margin-top: 6px;
+      font-family: var(--font-mono, monospace);
+      font-size: 11px;
+      color: var(--muted-foreground, #8b92a1);
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .label { color: var(--foreground, #eceef2); font-weight: 500; }
+    @media (max-width: 520px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="grid">
+    <figure>
+      <img src="ref_frame_0175.jpg" alt="Source idle frame 0175" />
+      <figcaption>
+        <span class="label">Input · frame_0175</span>
+        <span>1920 × 1080</span>
+      </figcaption>
+    </figure>
+    <figure>
+      <img src="idle_keyframe_v2.png" alt="Edited idle keyframe" />
+      <figcaption>
+        <span class="label">Output · imgen edit</span>
+        <span>1376 × 768</span>
+      </figcaption>
+    </figure>
+  </div>
+</body>
+</html>

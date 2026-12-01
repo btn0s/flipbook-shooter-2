@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <style>
+    body { margin: 0; font-family: var(--font-sans, system-ui, sans-serif); }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+      font-family: var(--font-mono, monospace);
+      font-size: 11px;
+      color: var(--muted-foreground, #8b92a1);
+    }
+    .btns { display: inline-flex; gap: 4px; }
+    button {
+      appearance: none;
+      border: 1px solid var(--border, rgba(255,255,255,0.12));
+      background: var(--secondary, rgba(255,255,255,0.05));
+      color: var(--foreground, #eceef2);
+      font-family: var(--font-mono, monospace);
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+    button.active {
+      border-color: var(--brand, #f0a848);
+      color: var(--brand, #f0a848);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+    figure { margin: 0; }
+    .tile {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border-radius: var(--radius, 8px);
+      overflow: hidden;
+      background: linear-gradient(180deg, #98a9ba 0%, #c1ccd7 55%, #8f7e63 56%, #6a5a42 100%);
+    }
+    .dark .tile { background: #101318; }
+    .tile img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .ch {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 16px;
+      height: 16px;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      display: none;
+    }
+    .show-ch .ch { display: block; }
+    .ch::before, .ch::after {
+      content: "";
+      position: absolute;
+      background: rgba(240, 168, 72, 0.9);
+      box-shadow: 0 0 2px rgba(0,0,0,0.85);
+    }
+    .ch::before { left: 7.5px; top: 0; width: 1px; height: 16px; }
+    .ch::after { top: 7.5px; left: 0; height: 1px; width: 16px; }
+
+    figcaption {
+      margin-top: 5px;
+      font-family: var(--font-mono, monospace);
+      font-size: 11px;
+      color: var(--muted-foreground, #8b92a1);
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .name { color: var(--foreground, #eceef2); font-weight: 500; }
+    @media (max-width: 520px) { .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body class="show-ch" id="root">
+  <div class="toolbar">
+    <span>Synapse M4A1 + Military Mannequin Arms · 19mm vFOV (~64.5°)</span>
+    <div class="btns">
+      <button id="bRange" class="active">Range</button>
+      <button id="bDark">Dark</button>
+      <button id="bCh" class="active">Crosshair</button>
+    </div>
+  </div>
+  <div class="grid">
+    <figure>
+      <div class="tile"><img src="test_idle.png" alt="IDLE" /><div class="ch"></div></div>
+      <figcaption><span class="name">IDLE</span><span>Hipfire ready</span></figcaption>
+    </figure>
+    <figure>
+      <div class="tile"><img src="test_ads.png" alt="ADS" /><div class="ch"></div></div>
+      <figcaption><span class="name">ADS</span><span>RMB · peep sight centered</span></figcaption>
+    </figure>
+    <figure>
+      <div class="tile"><img src="test_walk.png" alt="WALK" /><div class="ch"></div></div>
+      <figcaption><span class="name">WALK</span><span>WASD · normal movement</span></figcaption>
+    </figure>
+    <figure>
+      <div class="tile"><img src="test_sprint_v2.png" alt="SPRINT" /><div class="ch"></div></div>
+      <figcaption><span class="name">SPRINT</span><span>Shift · lowered diagonal</span></figcaption>
+    </figure>
+    <figure>
+      <div class="tile"><img src="test_tac_sprint_v2.png" alt="TAC_SPRINT" /><div class="ch"></div></div>
+      <figcaption><span class="name">TAC_SPRINT</span><span>Shift → Shift · vertical right</span></figcaption>
+    </figure>
+  </div>
+  <script>
+    const root = document.getElementById('root');
+    const bRange = document.getElementById('bRange');
+    const bDark = document.getElementById('bDark');
+    const bCh = document.getElementById('bCh');
+    bRange.onclick = () => { root.classList.remove('dark'); bRange.classList.add('active'); bDark.classList.remove('active'); };
+    bDark.onclick = () => { root.classList.add('dark'); bDark.classList.add('active'); bRange.classList.remove('active'); };
+    bCh.onclick = () => { root.classList.toggle('show-ch'); bCh.classList.toggle('active'); };
+  </script>
+</body>
+</html>
